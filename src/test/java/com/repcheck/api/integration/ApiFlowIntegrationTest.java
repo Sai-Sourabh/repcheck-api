@@ -155,12 +155,19 @@ class ApiFlowIntegrationTest {
         templateBody.put("name", "PPL");
         templateBody.put("splitType", "PPL");
         templateBody.put("days", List.of(
-                Map.of("name", "Push", "exercises", List.of(
+                Map.of("name", "Push", "focus", List.of("push"), "exercises", List.of(
                         Map.of("exerciseId", bench, "targetSets", 3, "targetReps", 8))),
-                Map.of("name", "Legs", "exercises", List.of(
+                Map.of("name", "Shoulders & Quads", "focus", List.of("SHOULDERS", "quads", "QUADS"), "exercises", List.of(
                         Map.of("exerciseId", squat, "targetSets", 4, "targetReps", 6)))));
         JsonNode template = send(post("/api/templates"), templateBody, 201);
         String templateId = template.get("id").asText();
+        // Focus is normalised to upper case and de-duplicated.
+        assertThat(template.get("days").get(0).get("focus").get(0).asText()).isEqualTo("PUSH");
+        assertThat(template.get("days").get(1).get("focus").size()).isEqualTo(2);
+        assertThat(template.get("days").get(1).get("focus").get(1).asText()).isEqualTo("QUADS");
+        Map<String, Object> badFocus = new LinkedHashMap<>(templateBody);
+        badFocus.put("days", List.of(Map.of("name", "Neck", "focus", List.of("NECK"), "exercises", List.of())));
+        send(post("/api/templates"), badFocus, 400);
         assertThat(template.get("days").get(0).get("exercises").get(0).get("exerciseName").asText())
                 .isEqualTo("Barbell Bench Press");
         templateBody.put("name", "PPL v2");
@@ -168,6 +175,12 @@ class ApiFlowIntegrationTest {
                 .isEqualTo("PPL v2");
         assertThat(send(get("/api/templates"), null, 200).size()).isEqualTo(1);
         assertThat(send(get("/api/templates/" + templateId), null, 200).get("days").size()).isEqualTo(2);
+        Map<String, Object> noFocus = new LinkedHashMap<>();
+        noFocus.put("name", "Old client");
+        noFocus.put("days", List.of(Map.of("name", "Day 1", "exercises", List.of())));
+        JsonNode plain = send(post("/api/templates"), noFocus, 201);
+        assertThat(plain.get("days").get(0).get("focus").size()).isZero();
+        mvc.perform(auth(delete("/api/templates/" + plain.get("id").asText()))).andExpect(status().isNoContent());
         Map<String, Object> fromTemplate = workout(today, "From template", set(squat, 105, 5));
         fromTemplate.put("templateId", templateId);
         assertThat(send(post("/api/workouts"), fromTemplate, 201).get("templateId").asText()).isEqualTo(templateId);

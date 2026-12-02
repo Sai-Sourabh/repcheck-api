@@ -22,7 +22,9 @@ public final class TemplateDtos {
             @Min(1) @Max(100) int targetReps) {
     }
 
-    public record DayRequest(@NotBlank @Size(max = 60) String name, @Valid List<DayExerciseRequest> exercises) {
+    /** focus: muscle groups or PUSH / PULL / LEGS / CORE this day trains. Optional. */
+    public record DayRequest(@NotBlank @Size(max = 60) String name, @Size(max = 14) List<String> focus,
+                             @Valid List<DayExerciseRequest> exercises) {
     }
 
     public record TemplateRequest(
@@ -35,7 +37,7 @@ public final class TemplateDtos {
                                       int targetSets, int targetReps) {
     }
 
-    public record DayResponse(String name, List<DayExerciseResponse> exercises) {
+    public record DayResponse(String name, List<String> focus, List<DayExerciseResponse> exercises) {
     }
 
     public record TemplateResponse(UUID id, String name, String splitType, List<DayResponse> days,
