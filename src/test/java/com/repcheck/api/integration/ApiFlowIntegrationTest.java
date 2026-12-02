@@ -67,7 +67,16 @@ class ApiFlowIntegrationTest {
 
         // --- exercises
         JsonNode exercises = send(get("/api/exercises"), null, 200);
-        assertThat(exercises.size()).isGreaterThanOrEqualTo(60);
+        assertThat(exercises.size()).isGreaterThanOrEqualTo(180);
+        JsonNode horizontalPress = null;
+        for (JsonNode e : exercises) {
+            if ("Plate-Loaded Horizontal Chest Press".equals(e.get("name").asText())) {
+                horizontalPress = e;
+            }
+            assertThat(e.get("name").asText()).isNotEqualTo("Machine Chest Press");
+        }
+        assertThat(horizontalPress).isNotNull();
+        assertThat(horizontalPress.get("equipment").asText()).isEqualTo("PLATE_LOADED");
         String bench = idByName(exercises, "Barbell Bench Press");
         String squat = idByName(exercises, "Back Squat");
         assertThat(send(get("/api/exercises?muscle=chest&q=bench"), null, 200).size()).isGreaterThanOrEqualTo(3);
