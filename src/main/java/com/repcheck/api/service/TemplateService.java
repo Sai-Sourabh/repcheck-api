@@ -3,6 +3,7 @@ package com.repcheck.api.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.repcheck.api.domain.VolumeLandmarks;
 import com.repcheck.api.dto.TemplateDtos.DayExerciseResponse;
 import com.repcheck.api.dto.TemplateDtos.DayRequest;
 import com.repcheck.api.dto.TemplateDtos.DayResponse;
@@ -19,6 +20,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -27,6 +29,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class TemplateService {
+
+    private static final Set<String> CATEGORIES = Set.of("PUSH", "PULL", "LEGS", "CORE");
 
     private static final TypeReference<List<TemplateDay>> DAYS_TYPE = new TypeReference<>() {
     };
@@ -91,13 +95,31 @@ public class TemplateService {
                             .map(e -> new TemplateExercise(e.exerciseId(), e.targetSets(), e.targetReps()))
                             .toList();
             items.forEach(e -> ids.add(e.exerciseId()));
-            days.add(new TemplateDay(day.name().trim(), items));
+            days.add(new TemplateDay(day.name().trim(), normalizeFocus(day.focus()), items));
         }
         exerciseService.requireVisible(userId, ids);
         template.setName(request.name().trim());
         template.setSplitType(request.splitType() == null || request.splitType().isBlank()
                 ? null : request.splitType().trim());
         template.setDaysJson(writeDays(days));
+    }
+
+    /** Uppercases, de-duplicates and validates a day's focus list. */
+    static List<String> normalizeFocus(List<String> focus) {
+        if (focus == null) {
+            return List.of();
+        }
+        List<String> result = new ArrayList<>();
+        for (String raw : focus) {
+            String value = raw == null ? "" : raw.trim().toUpperCase(Locale.ROOT);
+            if (!VolumeLandmarks.isKnown(value) && !CATEGORIES.contains(value)) {
+                throw ApiException.badRequest("Unknown day focus: " + raw);
+            }
+            if (!result.contains(value)) {
+                result.add(value);
+            }
+        }
+        return result;
     }
 
     private List<TemplateDay> readDays(WorkoutTemplate template) {
@@ -130,7 +152,7 @@ public class TemplateService {
 
     private TemplateResponse toResponse(WorkoutTemplate template, Map<UUID, Exercise> names) {
         List<DayResponse> days = readDays(template).stream()
-                .map(day -> new DayResponse(day.name(), day.exercises().stream()
+                .map(day -> new DayResponse(day.name(), day.focus() == null ? List.of() : day.focus(), day.exercises().stream()
                         .filter(e -> names.containsKey(e.exerciseId()))
                         .map(e -> {
                             Exercise exercise = names.get(e.exerciseId());
