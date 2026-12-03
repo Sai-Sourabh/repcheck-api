@@ -24,7 +24,9 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -77,7 +79,7 @@ public class WorkoutService {
         }
         Set<UUID> exerciseIds = new LinkedHashSet<>();
         request.sets().forEach(s -> exerciseIds.add(s.exerciseId()));
-        exerciseService.requireVisible(userId, exerciseIds);
+        Map<UUID, Exercise> exerciseById = exerciseService.requireVisible(userId, exerciseIds);
         if (request.templateId() != null) {
             templates.findByIdAndUserId(request.templateId(), userId)
                     .orElseThrow(() -> ApiException.notFound("Template"));
@@ -120,9 +122,15 @@ public class WorkoutService {
         sets.saveAll(rows);
         sets.flush();
 
-        exerciseIds.forEach(id -> historyService.rebuild(userId, id));
+        Map<UUID, ExerciseHistory> historyByExercise = new HashMap<>();
+        for (ExerciseHistory h : historyService.rebuildAll(userId, exerciseIds)) {
+            if (h.getSessionId().equals(session.getId())) {
+                historyByExercise.put(h.getExerciseId(), h);
+            }
+        }
         analyticsService.onWorkoutChanged(userId, date);
-        return detail(userId, session.getId());
+        // Built from what is already in memory, so the reply costs no extra queries.
+        return toDetail(session, rows, exerciseById, historyByExercise);
     }
 
     @Transactional
@@ -136,7 +144,7 @@ public class WorkoutService {
         sessions.delete(session);
         sessions.flush();
 
-        exerciseIds.forEach(id -> historyService.rebuild(userId, id));
+        historyService.rebuildAll(userId, exerciseIds);
         analyticsService.onWorkoutChanged(userId, date);
     }
 
@@ -145,12 +153,19 @@ public class WorkoutService {
         WorkoutSession session = require(userId, sessionId);
         List<SessionSet> sessionSets = sets.findBySessionIdOrderBySequenceAsc(sessionId);
 
-        Map<UUID, List<SessionSet>> byExercise = new LinkedHashMap<>();
-        sessionSets.forEach(s -> byExercise.computeIfAbsent(s.getExerciseId(), k -> new ArrayList<>()).add(s));
-        Map<UUID, Exercise> exerciseById = loadExercises(byExercise.keySet());
+        Set<UUID> ids = new LinkedHashSet<>();
+        sessionSets.forEach(s -> ids.add(s.getExerciseId()));
+        Map<UUID, Exercise> exerciseById = loadExercises(ids);
         Map<UUID, ExerciseHistory> historyByExercise = new HashMap<>();
         histories.findBySessionIdIn(List.of(sessionId)).forEach(h -> historyByExercise.put(h.getExerciseId(), h));
+        return toDetail(session, sessionSets, exerciseById, historyByExercise);
+    }
 
+    private static WorkoutDetail toDetail(WorkoutSession session, List<SessionSet> sessionSets,
+                                          Map<UUID, Exercise> exerciseById,
+                                          Map<UUID, ExerciseHistory> historyByExercise) {
+        Map<UUID, List<SessionSet>> byExercise = new LinkedHashMap<>();
+        sessionSets.forEach(s -> byExercise.computeIfAbsent(s.getExerciseId(), k -> new ArrayList<>()).add(s));
         List<ExerciseBlock> blocks = new ArrayList<>();
         for (Map.Entry<UUID, List<SessionSet>> entry : byExercise.entrySet()) {
             Exercise exercise = exerciseById.get(entry.getKey());
@@ -208,18 +223,37 @@ public class WorkoutService {
         return new PageResponse<>(items, found.getNumber(), found.getSize(), found.getTotalElements());
     }
 
-    /** Last logged performance for each exercise, used as the "last time" hint. */
+    /** Last logged performance for each exercise, used as the "last time" hint. Two queries in total. */
     @Transactional(readOnly = true)
     public List<PreviousPerformance> previous(UUID userId, Collection<UUID> exerciseIds) {
+        Set<UUID> wanted = new LinkedHashSet<>(exerciseIds);
+        if (wanted.isEmpty()) {
+            return List.of();
+        }
+        // Ordered oldest first, so the last row seen per exercise is the latest.
+        Map<UUID, ExerciseHistory> latest = new HashMap<>();
+        for (ExerciseHistory h : histories.findByUserIdAndExerciseIdInOrderBySessionDateAsc(userId, wanted)) {
+            latest.put(h.getExerciseId(), h);
+        }
+        Set<UUID> sessionIds = new HashSet<>();
+        latest.values().forEach(h -> sessionIds.add(h.getSessionId()));
+        Map<String, List<SessionSet>> setsBySessionAndExercise = new HashMap<>();
+        if (!sessionIds.isEmpty()) {
+            List<SessionSet> found = new ArrayList<>(sets.findBySessionIdIn(sessionIds));
+            found.sort(Comparator.comparingInt(SessionSet::getSequence));
+            for (SessionSet set : found) {
+                setsBySessionAndExercise.computeIfAbsent(set.getSessionId() + "/" + set.getExerciseId(),
+                        k -> new ArrayList<>()).add(set);
+            }
+        }
         List<PreviousPerformance> result = new ArrayList<>();
-        for (UUID exerciseId : new LinkedHashSet<>(exerciseIds)) {
-            List<ExerciseHistory> chain = histories.findByUserIdAndExerciseIdOrderBySessionDateAsc(userId, exerciseId);
-            if (chain.isEmpty()) {
+        for (UUID exerciseId : wanted) {
+            ExerciseHistory last = latest.get(exerciseId);
+            if (last == null) {
                 continue;
             }
-            ExerciseHistory last = chain.get(chain.size() - 1);
-            List<SetResponse> lastSets = sets.findBySessionIdOrderBySequenceAsc(last.getSessionId()).stream()
-                    .filter(s -> s.getExerciseId().equals(exerciseId))
+            List<SetResponse> lastSets = setsBySessionAndExercise
+                    .getOrDefault(last.getSessionId() + "/" + exerciseId, List.of()).stream()
                     .map(WorkoutService::toSetResponse)
                     .toList();
             result.add(new PreviousPerformance(exerciseId, last.getSessionDate(), last.getBestOneRm(), lastSets));

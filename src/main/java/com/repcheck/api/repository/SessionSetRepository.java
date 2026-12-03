@@ -22,11 +22,20 @@ public interface SessionSetRepository extends JpaRepository<SessionSet, UUID> {
 
     /** Every set the user has logged for one exercise, oldest session first. */
     @Query("select new com.repcheck.api.repository.SetWithSession("
-            + "s.sessionId, w.sessionDate, w.createdAt, s.weightKg, s.reps, s.cleanReps, s.estimatedOneRm) "
+            + "s.exerciseId, s.sessionId, w.sessionDate, w.createdAt, s.weightKg, s.reps, s.cleanReps, s.estimatedOneRm) "
             + "from SessionSet s join WorkoutSession w on w.id = s.sessionId "
             + "where w.userId = :userId and s.exerciseId = :exerciseId "
             + "order by w.sessionDate asc, w.createdAt asc, s.sequence asc")
     List<SetWithSession> findForExercise(@Param("userId") UUID userId, @Param("exerciseId") UUID exerciseId);
+
+    /** Every set the user has logged for several exercises in one query, oldest session first. */
+    @Query("select new com.repcheck.api.repository.SetWithSession("
+            + "s.exerciseId, s.sessionId, w.sessionDate, w.createdAt, s.weightKg, s.reps, s.cleanReps, s.estimatedOneRm) "
+            + "from SessionSet s join WorkoutSession w on w.id = s.sessionId "
+            + "where w.userId = :userId and s.exerciseId in :exerciseIds "
+            + "order by w.sessionDate asc, w.createdAt asc, s.sequence asc")
+    List<SetWithSession> findForExercises(@Param("userId") UUID userId,
+                                          @Param("exerciseIds") Collection<UUID> exerciseIds);
 
     @Query("select new com.repcheck.api.repository.SetWithExercise("
             + "e.muscleGroup, e.secondaryMuscles, e.category, s.weightKg, s.reps) "
