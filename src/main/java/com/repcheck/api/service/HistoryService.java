@@ -8,6 +8,7 @@ import com.repcheck.api.repository.ExerciseHistoryRepository;
 import com.repcheck.api.repository.SessionSetRepository;
 import com.repcheck.api.repository.SetWithSession;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,13 +37,36 @@ public class HistoryService {
      */
     @Transactional
     public void rebuild(UUID userId, UUID exerciseId) {
-        Map<UUID, List<SetWithSession>> bySession = new LinkedHashMap<>();
-        for (SetWithSession set : sets.findForExercise(userId, exerciseId)) {
-            bySession.computeIfAbsent(set.sessionId(), k -> new ArrayList<>()).add(set);
+        rebuildAll(userId, List.of(exerciseId));
+    }
+
+    /**
+     * Rebuilds the chains for several exercises with three queries in total
+     * (read sets, delete old rows, batch insert), however many exercises there are.
+     * Returns the new rows.
+     */
+    @Transactional
+    public List<ExerciseHistory> rebuildAll(UUID userId, Collection<UUID> exerciseIds) {
+        if (exerciseIds.isEmpty()) {
+            return List.of();
         }
-        histories.deleteForExercise(userId, exerciseId);
+        // exercise -> session -> sets, both in date order
+        Map<UUID, Map<UUID, List<SetWithSession>>> byExercise = new LinkedHashMap<>();
+        for (SetWithSession set : sets.findForExercises(userId, exerciseIds)) {
+            byExercise.computeIfAbsent(set.exerciseId(), k -> new LinkedHashMap<>())
+                    .computeIfAbsent(set.sessionId(), k -> new ArrayList<>()).add(set);
+        }
+        histories.deleteForExercises(userId, exerciseIds);
 
         List<ExerciseHistory> rows = new ArrayList<>();
+        for (Map.Entry<UUID, Map<UUID, List<SetWithSession>>> exercise : byExercise.entrySet()) {
+            chain(userId, exercise.getKey(), exercise.getValue(), rows);
+        }
+        return histories.saveAll(rows);
+    }
+
+    private static void chain(UUID userId, UUID exerciseId, Map<UUID, List<SetWithSession>> bySession,
+                              List<ExerciseHistory> rows) {
         Double previousMetric = null;
         double bestEver = 0;
         for (Map.Entry<UUID, List<SetWithSession>> entry : bySession.entrySet()) {
@@ -87,7 +111,6 @@ public class HistoryService {
             previousMetric = metric;
             bestEver = Math.max(bestEver, metric);
         }
-        histories.saveAll(rows);
     }
 
     private static boolean isBetter(SetWithSession candidate, SetWithSession best) {

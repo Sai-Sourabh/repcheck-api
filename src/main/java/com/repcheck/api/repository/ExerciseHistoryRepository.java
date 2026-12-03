@@ -20,6 +20,12 @@ public interface ExerciseHistoryRepository extends JpaRepository<ExerciseHistory
 
     List<ExerciseHistory> findByUserIdAndSessionDateBetween(UUID userId, LocalDate from, LocalDate to);
 
+    List<ExerciseHistory> findByUserIdAndExerciseIdInOrderBySessionDateAsc(UUID userId, Collection<UUID> exerciseIds);
+
+    @Modifying
+    @Query("delete from ExerciseHistory h where h.userId = :userId and h.exerciseId in :exerciseIds")
+    void deleteForExercises(@Param("userId") UUID userId, @Param("exerciseIds") Collection<UUID> exerciseIds);
+
     @Modifying
     @Query("delete from ExerciseHistory h where h.userId = :userId and h.exerciseId = :exerciseId")
     void deleteForExercise(@Param("userId") UUID userId, @Param("exerciseId") UUID exerciseId);

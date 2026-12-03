@@ -5,6 +5,13 @@ spring:
     url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/repcheck}
     username: ${DATABASE_USERNAME:repcheck}
     password: ${DATABASE_PASSWORD:repcheck}
+    hikari:
+      # Free tiers allow few connections; keep one warm so requests don't wait to connect.
+      maximum-pool-size: ${DB_POOL_SIZE:5}
+      minimum-idle: 1
+      data-source-properties:
+        # Sends a batch of inserts as one multi-row INSERT: one network trip instead of one per row.
+        reWriteBatchedInserts: true
   jpa:
     open-in-view: false
     hibernate:
@@ -14,6 +21,8 @@ spring:
         jdbc:
           time_zone: UTC
           batch_size: 50
+        order_inserts: true
+        order_updates: true
   flyway:
     enabled: true
     locations: classpath:db/migration

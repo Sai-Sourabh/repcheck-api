@@ -11,4 +11,6 @@ FROM eclipse-temurin:17-jre
 WORKDIR /app
 COPY --from=build /app/target/repcheck-api-*.jar app.jar
 EXPOSE 8080
-ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "app.jar"]
+# Tuned for a small free instance (0.1 CPU, 512 MB): a single-threaded GC and the
+# quick C1 compiler start Spring Boot noticeably faster on one slow core.
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-Xss512k", "-Dspring.jmx.enabled=false", "-jar", "app.jar"]
