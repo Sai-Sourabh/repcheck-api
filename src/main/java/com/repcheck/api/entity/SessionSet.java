@@ -51,4 +51,8 @@ public class SessionSet {
 
     @Column(name = "rest_seconds")
     private Integer restSeconds;
+
+    /** Seconds held per rep, or for the whole set when reps is 1 (plank). Null when not tracked. */
+    @Column(name = "hold_seconds")
+    private Integer holdSeconds;
 }

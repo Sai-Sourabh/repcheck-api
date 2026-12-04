@@ -257,6 +257,22 @@ class ApiFlowIntegrationTest {
         assertThat(lastTime.get(0).get("sets").get(0).get("cleanReps").asInt()).isEqualTo(6);
         send(post("/api/workouts"), workout(today, "Impossible", formSet(press, 45, 8, 9)), 400);
 
+        // --- bodyweight with a hold: progress is clean reps x seconds held
+        String backExtension = idByName(exercises, "Back Extension");
+        idByName(exercises, "Ab Crunch Machine");
+        JsonNode holdOne = send(post("/api/workouts"), workout(today.minusDays(8), "Back ext",
+                holdSet(backExtension, 0, 12, 2)), 201);
+        assertThat(block(holdOne, backExtension).get("sets").get(0).get("holdSeconds").asInt()).isEqualTo(2);
+        assertThat(block(holdOne, backExtension).get("sets").get(0).get("weightKg").asDouble()).isZero();
+        // 12 reps held 3 s (36) beats 12 reps held 2 s (24): +50%.
+        JsonNode holdTwo = send(post("/api/workouts"), workout(today.minusDays(1), "Back ext longer",
+                holdSet(backExtension, 0, 12, 3)), 201);
+        assertThat(block(holdTwo, backExtension).get("deltaDirection").asText()).isEqualTo("UP");
+        assertThat(block(holdTwo, backExtension).get("deltaPct").asDouble()).isEqualTo(50.0);
+        assertThat(send(get("/api/workouts/previous?exerciseIds=" + backExtension), null, 200)
+                .get(0).get("sets").get(0).get("holdSeconds").asInt()).isEqualTo(3);
+        send(post("/api/workouts"), workout(today, "Too long", holdSet(backExtension, 0, 1, 4000)), 400);
+
         mvc.perform(auth(delete("/api/cardio/" + run.get("id").asText()))).andExpect(status().isNoContent());
         mvc.perform(auth(delete("/api/exercises/" + custom.get("id").asText()))).andExpect(status().isNoContent());
         send(delete("/api/exercises/" + bench), null, 404);
@@ -285,6 +301,10 @@ class ApiFlowIntegrationTest {
 
     private static Map<String, Object> formSet(String exerciseId, double weightKg, int reps, int cleanReps) {
         return Map.of("exerciseId", exerciseId, "weightKg", weightKg, "reps", reps, "cleanReps", cleanReps);
+    }
+
+    private static Map<String, Object> holdSet(String exerciseId, double weightKg, int reps, int holdSeconds) {
+        return Map.of("exerciseId", exerciseId, "weightKg", weightKg, "reps", reps, "holdSeconds", holdSeconds);
     }
 
     @SafeVarargs
