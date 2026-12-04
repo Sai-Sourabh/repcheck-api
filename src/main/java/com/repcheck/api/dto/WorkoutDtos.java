@@ -22,7 +22,9 @@ public final class WorkoutDtos {
             @Min(1) @Max(500) int reps,
             /** Reps done with good form. Leave out when every rep was clean. */
             @Min(0) @Max(500) Integer cleanReps,
-            @PositiveOrZero Integer restSeconds) {
+            @PositiveOrZero Integer restSeconds,
+            /** Seconds held per rep (or for the set, for a plank). Optional. */
+            @Min(0) @Max(3600) Integer holdSeconds) {
     }
 
     public record CreateWorkoutRequest(
@@ -36,7 +38,7 @@ public final class WorkoutDtos {
 
     /** cleanReps is null when every rep was clean. estimatedOneRm is based on clean reps only. */
     public record SetResponse(int setNumber, double weightKg, int reps, Integer cleanReps,
-                              double estimatedOneRm, Integer restSeconds) {
+                              double estimatedOneRm, Integer restSeconds, Integer holdSeconds) {
     }
 
     public record ExerciseBlock(UUID exerciseId, String exerciseName, String muscleGroup, double bestOneRm,

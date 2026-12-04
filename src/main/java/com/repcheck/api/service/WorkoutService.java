@@ -117,6 +117,7 @@ public class WorkoutService {
             row.setEstimatedOneRm(OneRMCalculator.estimate(set.weightKg(),
                     FormCheck.effectiveReps(set.reps(), set.cleanReps())));
             row.setRestSeconds(set.restSeconds());
+            row.setHoldSeconds(set.holdSeconds() != null && set.holdSeconds() > 0 ? set.holdSeconds() : null);
             rows.add(row);
         }
         sets.saveAll(rows);
@@ -273,6 +274,6 @@ public class WorkoutService {
 
     private static SetResponse toSetResponse(SessionSet set) {
         return new SetResponse(set.getSetNumber(), set.getWeightKg(), set.getReps(), set.getCleanReps(),
-                set.getEstimatedOneRm(), set.getRestSeconds());
+                set.getEstimatedOneRm(), set.getRestSeconds(), set.getHoldSeconds());
     }
 }

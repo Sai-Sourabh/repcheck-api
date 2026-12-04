@@ -86,8 +86,8 @@ public class HistoryService {
                     best = set;
                 }
             }
-            // Bodyweight lifts have no load, so progress is tracked on reps instead.
-            double metric = best.estimatedOneRm() > 0 ? best.estimatedOneRm() : clean(best);
+            // Bodyweight sets have no load, so progress is clean reps times seconds held.
+            double metric = best.estimatedOneRm() > 0 ? best.estimatedOneRm() : bodyweightScore(best);
             Delta delta = OneRMCalculator.delta(previousMetric, metric);
 
             ExerciseHistory row = new ExerciseHistory();
@@ -118,7 +118,13 @@ public class HistoryService {
         if (byOneRm != 0) {
             return byOneRm > 0;
         }
-        return clean(candidate) > clean(best);
+        return bodyweightScore(candidate) > bodyweightScore(best);
+    }
+
+    /** Clean reps × seconds held (a set logged without a hold counts each rep as one second). */
+    static double bodyweightScore(SetWithSession set) {
+        Integer hold = set.holdSeconds();
+        return (double) clean(set) * Math.max(1, hold == null ? 0 : hold);
     }
 
     private static int clean(SetWithSession set) {
