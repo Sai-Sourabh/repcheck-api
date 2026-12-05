@@ -1,0 +1,22 @@
+name: Keep API awake
+# Render's free plan sleeps after 15 idle minutes and takes ~80 s to wake.
+# Ping it every 10 minutes. GitHub may run a schedule a few minutes late;
+# cron-job.org does the same job as a backup.
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Ping /api/health
+        run: |
+          for i in 1 2 3; do
+            code=$(curl -s -o /dev/null -m 110 -H 'Accept: application/json' -w '%{http_code}' https://repcheck-api.onrender.com/api/health || echo 000)
+            echo "attempt $i: $code"
+            [ "$code" = 200 ] && exit 0
+            sleep 15
+          done
+          exit 1
