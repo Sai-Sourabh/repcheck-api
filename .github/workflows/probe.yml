@@ -1,0 +1,20 @@
+name: Probe live API
+# Run by hand from the Actions tab to see what the live backend is answering.
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Health and a protected endpoint
+        run: |
+          for i in 1 2 3; do
+            echo "=== attempt $i: /api/health"
+            curl -sS -m 120 -o body.txt -w "status=%{http_code} time=%{time_total}s size=%{size_download}B\n" https://repcheck-api.onrender.com/api/health || true
+            head -c 600 body.txt; echo
+            grep -io "<title>[^<]*</title>" body.txt || true
+            echo "=== /api/exercises (expect 401 JSON)"
+            curl -sS -m 60 -o body2.txt -w "status=%{http_code} time=%{time_total}s size=%{size_download}B\n" https://repcheck-api.onrender.com/api/exercises || true
+            head -c 300 body2.txt; echo
+            sleep 20
+          done
