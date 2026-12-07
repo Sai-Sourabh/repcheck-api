@@ -43,4 +43,8 @@ public class CardioSession {
 
     @Column(name = "avg_heart_rate")
     private Integer avgHeartRate;
+
+    /** MANUAL, or the watch source that synced this day's steps. */
+    @Column(nullable = false)
+    private String source = "MANUAL";
 }

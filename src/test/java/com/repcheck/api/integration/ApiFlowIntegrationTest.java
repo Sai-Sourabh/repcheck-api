@@ -12,6 +12,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -272,6 +273,56 @@ class ApiFlowIntegrationTest {
         assertThat(send(get("/api/workouts/previous?exerciseIds=" + backExtension), null, 200)
                 .get(0).get("sets").get(0).get("holdSeconds").asInt()).isEqualTo(3);
         send(post("/api/workouts"), workout(today, "Too long", holdSet(backExtension, 0, 1, 4000)), 400);
+
+        // --- watch sync: a personal key opens only POST /api/sync/health
+        assertThat(send(get("/api/sync/status"), null, 200).get("hasKey").asBoolean()).isFalse();
+        String syncKey = send(post("/api/sync/key"), null, 201).get("key").asText();
+        assertThat(syncKey).startsWith("rck_");
+        ZoneOffset ist = ZoneOffset.ofHoursMinutes(5, 30);
+        String bed = today.minusDays(1).atTime(23, 30).atOffset(ist).toString();
+        String deepStart = today.atTime(1, 30).atOffset(ist).toString();
+        String deepEnd = today.atTime(3, 0).atOffset(ist).toString();
+        String wake = today.atTime(7, 0).atOffset(ist).toString();
+        Map<String, Object> watch = Map.of(
+                "source", "APPLE_HEALTH",
+                "steps", List.of(Map.of("date", today.toString(), "count", 8000)),
+                "sleep", List.of(
+                        Map.of("start", bed, "end", deepStart, "stage", "Core"),
+                        Map.of("start", deepStart, "end", deepEnd, "stage", "Deep"),
+                        Map.of("start", deepEnd, "end", wake, "stage", "REM"),
+                        Map.of("start", bed, "end", wake, "stage", "Schlafen")));
+        String synced = mvc.perform(post("/api/sync/health").header("X-Sync-Key", syncKey)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(watch)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        JsonNode syncResult = json.readTree(synced);
+        assertThat(syncResult.get("stepsDays").asInt()).isEqualTo(1);
+        assertThat(syncResult.get("ignoredSamples").asInt()).isEqualTo(1);
+        assertThat(syncResult.get("nights").get(0).get("date").asText()).isEqualTo(today.toString());
+        assertThat(syncResult.get("nights").get(0).get("asleepMinutes").asInt()).isEqualTo(450);
+        assertThat(syncResult.get("nights").get(0).get("band").asText()).isEqualTo("GOOD");
+        // The key cannot read anything, and a wrong key gets nothing.
+        mvc.perform(get("/api/sleep").header("X-Sync-Key", syncKey)).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/sync/health").header("X-Sync-Key", "rck_wrong")
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(watch)))
+                .andExpect(status().isUnauthorized());
+        // Sending the same day again replaces it: 6500 logged by hand + 9000 from the watch.
+        Map<String, Object> resend = Map.of("source", "APPLE_HEALTH",
+                "steps", List.of(Map.of("date", today.toString(), "count", 9000)));
+        mvc.perform(post("/api/sync/health").header("X-Sync-Key", syncKey)
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(resend)))
+                .andExpect(status().isOk());
+        assertThat(send(get("/api/cardio/steps"), null, 200).get("totalSteps").asInt()).isEqualTo(15500);
+        JsonNode sleep = send(get("/api/sleep"), null, 200);
+        assertThat(sleep.size()).isEqualTo(1);
+        assertThat(sleep.get(0).get("deepMinutes").asInt()).isEqualTo(90);
+        JsonNode syncStatus = send(get("/api/sync/status"), null, 200);
+        assertThat(syncStatus.get("hasKey").asBoolean()).isTrue();
+        assertThat(syncStatus.get("lastSource").asText()).isEqualTo("APPLE_HEALTH");
+        send(post("/api/sync/health"), Map.of("source", "FITBIT"), 400);
+        send(delete("/api/sync/key"), null, 204);
+        mvc.perform(post("/api/sync/health").header("X-Sync-Key", syncKey)
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(resend)))
+                .andExpect(status().isUnauthorized());
 
         mvc.perform(auth(delete("/api/cardio/" + run.get("id").asText()))).andExpect(status().isNoContent());
         mvc.perform(auth(delete("/api/exercises/" + custom.get("id").asText()))).andExpect(status().isNoContent());

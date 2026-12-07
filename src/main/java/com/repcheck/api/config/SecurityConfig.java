@@ -3,6 +3,7 @@ package com.repcheck.api.config;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.repcheck.api.exception.ErrorResponse;
 import com.repcheck.api.security.JwtAuthFilter;
+import com.repcheck.api.security.SyncKeyFilter;
 import java.util.Arrays;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
@@ -31,7 +32,7 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http, JwtAuthFilter jwtAuthFilter,
-                                           ObjectMapper objectMapper) throws Exception {
+                                           SyncKeyFilter syncKeyFilter, ObjectMapper objectMapper) throws Exception {
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(cors -> { })
@@ -46,7 +47,8 @@ public class SecurityConfig {
                     objectMapper.writeValue(response.getOutputStream(), ErrorResponse.of(
                             401, "Unauthorized", "Sign in to continue"));
                 }))
-                .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterAfter(syncKeyFilter, JwtAuthFilter.class);
         return http.build();
     }
 
