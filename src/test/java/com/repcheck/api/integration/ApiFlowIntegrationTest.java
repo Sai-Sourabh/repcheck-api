@@ -274,6 +274,13 @@ class ApiFlowIntegrationTest {
                 .get(0).get("sets").get(0).get("holdSeconds").asInt()).isEqualTo(3);
         send(post("/api/workouts"), workout(today, "Too long", holdSet(backExtension, 0, 1, 4000)), 400);
 
+        // --- the Android app (origin https://localhost) passes CORS
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options("/api/sleep")
+                        .header("Origin", "https://localhost").header("Access-Control-Request-Method", "GET"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Access-Control-Allow-Origin", "https://localhost"));
+
         // --- watch sync: a personal key opens only POST /api/sync/health
         assertThat(send(get("/api/sync/status"), null, 200).get("hasKey").asBoolean()).isFalse();
         String syncKey = send(post("/api/sync/key"), null, 201).get("key").asText();
