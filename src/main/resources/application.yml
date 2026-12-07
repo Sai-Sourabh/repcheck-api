@@ -31,7 +31,7 @@ app:
   jwt:
     # Override JWT_SECRET in production. Must be at least 32 characters.
     secret: ${JWT_SECRET:repcheck-local-dev-secret-change-me-in-production-0123456789}
-    expiration-ms: ${JWT_EXPIRATION_MS:604800000}
+    expiration-ms: ${JWT_EXPIRATION_MS:2592000000}
   cors:
     # Comma separated list, e.g. https://repcheck.vercel.app,http://localhost:5173
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
