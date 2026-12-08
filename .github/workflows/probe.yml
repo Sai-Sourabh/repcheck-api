@@ -16,5 +16,8 @@ jobs:
             echo "=== /api/exercises (expect 401 JSON)"
             curl -sS -m 60 -o body2.txt -w "status=%{http_code} time=%{time_total}s size=%{size_download}B\n" https://repcheck-api.onrender.com/api/exercises || true
             head -c 300 body2.txt; echo
+            echo "=== /api/admin/login (expect 503 until ADMIN_* are set, then 401 for a wrong password)"
+            curl -sS -m 60 -o body3.txt -w "status=%{http_code}\n" -H "Content-Type: application/json" -d '{"username":"probe","password":"probe"}' https://repcheck-api.onrender.com/api/admin/login || true
+            head -c 300 body3.txt; echo
             sleep 20
           done
