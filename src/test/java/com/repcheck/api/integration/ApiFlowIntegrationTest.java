@@ -32,7 +32,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
  * a service container in CI). Skipped unless REPCHECK_IT=true so a plain
  * "mvnw test" works without a database.
  */
-@SpringBootTest
+@SpringBootTest(properties = {"app.admin.username=boss", "app.admin.password=admin-pass-123"})
 @AutoConfigureMockMvc
 @EnabledIfEnvironmentVariable(named = "REPCHECK_IT", matches = "true")
 class ApiFlowIntegrationTest {
@@ -334,6 +334,24 @@ class ApiFlowIntegrationTest {
         mvc.perform(auth(delete("/api/cardio/" + run.get("id").asText()))).andExpect(status().isNoContent());
         mvc.perform(auth(delete("/api/exercises/" + custom.get("id").asText()))).andExpect(status().isNoContent());
         send(delete("/api/exercises/" + bench), null, 404);
+
+        // --- admin: a user token can't open it; the admin login can
+        send(get("/api/admin/stats"), null, 401);
+        mvc.perform(post("/api/admin/login").contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("username", "boss", "password", "nope"))))
+                .andExpect(status().isUnauthorized());
+        String adminLogin = mvc.perform(post("/api/admin/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("username", "boss", "password", "admin-pass-123"))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String adminToken = json.readTree(adminLogin).get("token").asText();
+        mvc.perform(get("/api/exercises").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isUnauthorized());
+        JsonNode stats = json.readTree(mvc.perform(get("/api/admin/stats").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(stats.get("totalUsers").asLong()).isGreaterThanOrEqualTo(1);
+        assertThat(stats.get("newToday").asLong()).isGreaterThanOrEqualTo(1);
+        assertThat(stats.get("signupsLast30Days").size()).isEqualTo(30);
+        assertThat(stats.get("recentUsers").get(0).has("email")).isTrue();
     }
 
     // ------------------------------------------------------------- helpers
