@@ -39,6 +39,29 @@ public class JwtService {
                 .compact();
     }
 
+    private static final long ADMIN_EXPIRATION_MS = 12L * 60 * 60 * 1000;
+
+    /** Admin tokens have subject "admin", so they never parse as a user token (subject must be a UUID). */
+    public String generateAdmin() {
+        Date now = new Date();
+        return Jwts.builder()
+                .subject("admin")
+                .claim("role", "admin")
+                .issuedAt(now)
+                .expiration(new Date(now.getTime() + ADMIN_EXPIRATION_MS))
+                .signWith(key)
+                .compact();
+    }
+
+    public boolean isAdmin(String token) {
+        try {
+            Claims claims = Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
+            return "admin".equals(claims.getSubject()) && "admin".equals(claims.get("role", String.class));
+        } catch (JwtException | IllegalArgumentException ex) {
+            return false;
+        }
+    }
+
     /** Empty when the token is missing, malformed, tampered with or expired. */
     public Optional<AuthUser> parse(String token) {
         try {

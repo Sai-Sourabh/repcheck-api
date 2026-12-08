@@ -30,7 +30,7 @@ public class SecurityConfig {
     static final String ANDROID_APP_ORIGIN = "https://localhost";
 
     private static final String[] PUBLIC_PATHS = {
-        "/api/auth/**", "/api/health", "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**"
+        "/api/auth/**", "/api/health", "/api/admin/**", "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**"
     };
 
     @Bean
