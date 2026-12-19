@@ -6,6 +6,7 @@ import com.repcheck.api.domain.SleepScorer.Sample;
 import com.repcheck.api.domain.SleepScorer.Stage;
 import com.repcheck.api.dto.HealthDtos.SleepNightResponse;
 import com.repcheck.api.dto.HealthDtos.SleepSample;
+import com.repcheck.api.dto.HealthDtos.SleepScoreDay;
 import com.repcheck.api.dto.HealthDtos.StepsDay;
 import com.repcheck.api.dto.HealthDtos.SyncKeyResponse;
 import com.repcheck.api.dto.HealthDtos.SyncRequest;
@@ -28,6 +29,8 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
@@ -102,6 +105,10 @@ public class HealthSyncService {
                 samples.add(new Sample(raw.start(), raw.end(), stage));
             }
         }
+        Map<LocalDate, Integer> watchScores = new HashMap<>();
+        for (SleepScoreDay day : request.sleepScores() == null ? List.<SleepScoreDay>of() : request.sleepScores()) {
+            watchScores.put(day.date(), day.score());
+        }
         List<SleepNightResponse> nights = new ArrayList<>();
         Instant now = Instant.now(clock);
         for (Night night : SleepScorer.nights(samples)) {
@@ -118,7 +125,7 @@ public class HealthSyncService {
             log.setRemMinutes(night.remMinutes());
             log.setBedTime(night.bedTime().toInstant());
             log.setWakeTime(night.wakeTime().toInstant());
-            log.setScore(night.score());
+            log.setScore(watchScores.getOrDefault(night.date(), night.score()));
             log.setSource(source);
             log.setUpdatedAt(now);
             nights.add(toResponse(sleepLogs.save(log)));

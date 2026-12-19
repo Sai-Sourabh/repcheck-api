@@ -16,11 +16,23 @@ public final class HealthDtos {
     private HealthDtos() {
     }
 
-    /** source: HEALTH_CONNECT or APPLE_HEALTH. Steps are daily totals; sleep is raw samples. */
+    /**
+     * source: HEALTH_CONNECT or APPLE_HEALTH. Steps are daily totals; sleep is raw samples.
+     * sleepScores (optional): the watch app's own score per night, keyed by wake-up date; it replaces
+     * RepCheck's computed score for that night (Samsung Health sends these).
+     */
     public record SyncRequest(
             @NotBlank String source,
             @Valid @Size(max = 62) List<StepsDay> steps,
-            @Valid @Size(max = 5000) List<SleepSample> sleep) {
+            @Valid @Size(max = 5000) List<SleepSample> sleep,
+            @Valid @Size(max = 62) List<SleepScoreDay> sleepScores) {
+
+        public SyncRequest(String source, List<StepsDay> steps, List<SleepSample> sleep) {
+            this(source, steps, sleep, null);
+        }
+    }
+
+    public record SleepScoreDay(@NotNull LocalDate date, @Min(0) @Max(100) int score) {
     }
 
     public record StepsDay(@NotNull LocalDate date, @Min(0) @Max(200000) int count) {

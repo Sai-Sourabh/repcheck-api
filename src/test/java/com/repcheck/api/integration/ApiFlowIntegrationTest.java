@@ -322,6 +322,15 @@ class ApiFlowIntegrationTest {
         JsonNode sleep = send(get("/api/sleep"), null, 200);
         assertThat(sleep.size()).isEqualTo(1);
         assertThat(sleep.get(0).get("deepMinutes").asInt()).isEqualTo(90);
+        // The watch app's own score for a night replaces RepCheck's: Samsung said 74, so it shows 74 (Okay).
+        Map<String, Object> withScore = Map.of("source", "HEALTH_CONNECT",
+                "sleep", watch.get("sleep"),
+                "sleepScores", List.of(Map.of("date", today.toString(), "score", 74)));
+        JsonNode scored = json.readTree(mvc.perform(post("/api/sync/health").header("X-Sync-Key", syncKey)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(withScore)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(scored.get("nights").get(0).get("score").asInt()).isEqualTo(74);
+        assertThat(scored.get("nights").get(0).get("band").asText()).isEqualTo("OKAY");
         JsonNode syncStatus = send(get("/api/sync/status"), null, 200);
         assertThat(syncStatus.get("hasKey").asBoolean()).isTrue();
         assertThat(syncStatus.get("lastSource").asText()).isEqualTo("APPLE_HEALTH");
