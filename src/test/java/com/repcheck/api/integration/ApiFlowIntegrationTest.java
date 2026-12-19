@@ -323,7 +323,7 @@ class ApiFlowIntegrationTest {
         assertThat(sleep.size()).isEqualTo(1);
         assertThat(sleep.get(0).get("deepMinutes").asInt()).isEqualTo(90);
         // The watch app's own score for a night replaces RepCheck's: Samsung said 74, so it shows 74 (Okay).
-        Map<String, Object> withScore = Map.of("source", "HEALTH_CONNECT",
+        Map<String, Object> withScore = Map.of("source", "APPLE_HEALTH",
                 "sleep", watch.get("sleep"),
                 "sleepScores", List.of(Map.of("date", today.toString(), "score", 74)));
         JsonNode scored = json.readTree(mvc.perform(post("/api/sync/health").header("X-Sync-Key", syncKey)
