@@ -7,6 +7,7 @@ import com.repcheck.api.domain.SleepScorer.Stage;
 import com.repcheck.api.dto.HealthDtos.SleepNightResponse;
 import com.repcheck.api.dto.HealthDtos.SleepSample;
 import com.repcheck.api.dto.HealthDtos.SleepScoreDay;
+import com.repcheck.api.dto.HealthDtos.WatchNight;
 import com.repcheck.api.dto.HealthDtos.StepsDay;
 import com.repcheck.api.dto.HealthDtos.SyncKeyResponse;
 import com.repcheck.api.dto.HealthDtos.SyncRequest;
@@ -111,8 +112,29 @@ public class HealthSyncService {
         }
         List<SleepNightResponse> nights = new ArrayList<>();
         Instant now = Instant.now(clock);
-        for (Night night : SleepScorer.nights(samples)) {
+        Map<LocalDate, WatchNight> watchNights = new HashMap<>();
+        for (WatchNight night : request.watchNights() == null ? List.<WatchNight>of() : request.watchNights()) {
             if (night.date().isBefore(earliest) || night.date().isAfter(latest)) {
+                continue;
+            }
+            watchNights.put(night.date(), night);
+            SleepLog log = sleepLogs.findByUserIdAndSleepDate(userId, night.date()).orElseGet(SleepLog::new);
+            log.setUserId(userId);
+            log.setSleepDate(night.date());
+            log.setAsleepMinutes(night.asleepMinutes());
+            log.setAwakeMinutes(night.awakeMinutes());
+            log.setLightMinutes(night.lightMinutes());
+            log.setDeepMinutes(night.deepMinutes());
+            log.setRemMinutes(night.remMinutes());
+            log.setBedTime(night.bedTime());
+            log.setWakeTime(night.wakeTime());
+            log.setScore(night.score());
+            log.setSource(source);
+            log.setUpdatedAt(now);
+            nights.add(toResponse(sleepLogs.save(log)));
+        }
+        for (Night night : SleepScorer.nights(samples)) {
+            if (night.date().isBefore(earliest) || night.date().isAfter(latest) || watchNights.containsKey(night.date())) {
                 continue;
             }
             SleepLog log = sleepLogs.findByUserIdAndSleepDate(userId, night.date()).orElseGet(SleepLog::new);

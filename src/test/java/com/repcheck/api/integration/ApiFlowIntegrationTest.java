@@ -331,6 +331,28 @@ class ApiFlowIntegrationTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertThat(scored.get("nights").get(0).get("score").asInt()).isEqualTo(74);
         assertThat(scored.get("nights").get(0).get("band").asText()).isEqualTo("OKAY");
+        // A whole night from the watch app is stored exactly as sent, nothing recalculated.
+        Map<String, Object> watchNight = new java.util.HashMap<>();
+        watchNight.put("date", today.toString());
+        watchNight.put("bedTime", "2026-12-19T19:13:00Z");
+        watchNight.put("wakeTime", "2026-12-20T02:38:00Z");
+        watchNight.put("asleepMinutes", 389);
+        watchNight.put("awakeMinutes", 56);
+        watchNight.put("lightMinutes", 252);
+        watchNight.put("deepMinutes", 54);
+        watchNight.put("remMinutes", 83);
+        watchNight.put("score", 85);
+        Map<String, Object> exact = Map.of("source", "APPLE_HEALTH", "sleep", watch.get("sleep"), "watchNights", List.of(watchNight));
+        JsonNode stored = json.readTree(mvc.perform(post("/api/sync/health").header("X-Sync-Key", syncKey)
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(exact)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        JsonNode night0 = stored.get("nights").get(0);
+        assertThat(stored.get("nights")).hasSize(1);
+        assertThat(night0.get("score").asInt()).isEqualTo(85);
+        assertThat(night0.get("asleepMinutes").asInt()).isEqualTo(389);
+        assertThat(night0.get("deepMinutes").asInt()).isEqualTo(54);
+        assertThat(night0.get("remMinutes").asInt()).isEqualTo(83);
+        assertThat(night0.get("awakeMinutes").asInt()).isEqualTo(56);
         JsonNode syncStatus = send(get("/api/sync/status"), null, 200);
         assertThat(syncStatus.get("hasKey").asBoolean()).isTrue();
         assertThat(syncStatus.get("lastSource").asText()).isEqualTo("APPLE_HEALTH");

@@ -25,11 +25,32 @@ public final class HealthDtos {
             @NotBlank String source,
             @Valid @Size(max = 62) List<StepsDay> steps,
             @Valid @Size(max = 5000) List<SleepSample> sleep,
-            @Valid @Size(max = 62) List<SleepScoreDay> sleepScores) {
+            @Valid @Size(max = 62) List<SleepScoreDay> sleepScores,
+            @Valid @Size(max = 62) List<WatchNight> watchNights) {
 
         public SyncRequest(String source, List<StepsDay> steps, List<SleepSample> sleep) {
-            this(source, steps, sleep, null);
+            this(source, steps, sleep, null, null);
         }
+
+        public SyncRequest(String source, List<StepsDay> steps, List<SleepSample> sleep, List<SleepScoreDay> sleepScores) {
+            this(source, steps, sleep, sleepScores, null);
+        }
+    }
+
+    /**
+     * A night exactly as the watch app reports it (Samsung Health): stored as is, nothing recalculated.
+     * date is the day the night ended; it replaces any night RepCheck worked out for that date.
+     */
+    public record WatchNight(
+            @NotNull LocalDate date,
+            @NotNull Instant bedTime,
+            @NotNull Instant wakeTime,
+            @Min(0) @Max(1440) int asleepMinutes,
+            @Min(0) @Max(1440) int awakeMinutes,
+            @Min(0) @Max(1440) Integer lightMinutes,
+            @Min(0) @Max(1440) Integer deepMinutes,
+            @Min(0) @Max(1440) Integer remMinutes,
+            @Min(0) @Max(100) int score) {
     }
 
     public record SleepScoreDay(@NotNull LocalDate date, @Min(0) @Max(100) int score) {
