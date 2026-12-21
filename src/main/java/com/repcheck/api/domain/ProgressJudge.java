@@ -1,0 +1,87 @@
+package com.repcheck.api.domain;
+
+import com.repcheck.api.domain.OneRMCalculator.Direction;
+import java.util.Map;
+
+/**
+ * Decides green / yellow / red for a session's top set (heaviest weight, most clean reps at it).
+ *
+ * <ol>
+ *   <li>Same weight as last session's top set, or as the last time this weight was the top set: count clean reps.
+ *       One or more extra is progress, equal or one fewer is a hold, two or more fewer is a slip.</li>
+ *   <li>Heavier with at least as many reps: progress. Lighter with fewer reps: slip.</li>
+ *   <li>Either set above 12 reps: a hold (estimated 1RM is unreliable that high).</li>
+ *   <li>Otherwise Epley estimated 1RM, with a band wide enough for day-to-day swing:
+ *       ±2.5% when both sets are 10 reps or fewer, ±4% when either is 11 or 12.</li>
+ * </ol>
+ * The bands follow the reported ~4% day-to-day variation in strength and the spread between 1RM formulas at higher reps.
+ */
+public final class ProgressJudge {
+
+    public static final int HIGH_REPS = 12;
+    public static final int LOW_REPS = 10;
+    public static final double BAND_LOW_REPS_PCT = 2.5;
+    public static final double BAND_MID_REPS_PCT = 4.0;
+
+    private ProgressJudge() {
+    }
+
+    /** A session's top set: weight and clean reps. */
+    public record TopSet(double weightKg, int reps) {
+    }
+
+    /**
+     * @param previous       last session's top set, or null for the first session
+     * @param current        this session's top set
+     * @param repsAtWeight   clean reps of the most recent earlier top set at each weight (key: weight in grams)
+     */
+    public static Direction judge(TopSet previous, TopSet current, Map<Long, Integer> repsAtWeight) {
+        if (previous == null) {
+            return Direction.NEW;
+        }
+        if (sameWeight(previous.weightKg(), current.weightKg())) {
+            return byReps(previous.reps(), current.reps());
+        }
+        Integer earlier = repsAtWeight == null ? null : repsAtWeight.get(grams(current.weightKg()));
+        if (earlier != null) {
+            return byReps(earlier, current.reps());
+        }
+        boolean heavier = current.weightKg() > previous.weightKg();
+        if (heavier && current.reps() >= previous.reps()) {
+            return Direction.UP;
+        }
+        if (!heavier && current.reps() < previous.reps()) {
+            return Direction.DOWN;
+        }
+        if (previous.reps() > HIGH_REPS || current.reps() > HIGH_REPS) {
+            return Direction.SAME;
+        }
+        double before = OneRMCalculator.estimate(previous.weightKg(), previous.reps());
+        double now = OneRMCalculator.estimate(current.weightKg(), current.reps());
+        if (before <= 0) {
+            return now > 0 ? Direction.UP : Direction.SAME;
+        }
+        double pct = (now - before) / before * 100.0;
+        double band = previous.reps() <= LOW_REPS && current.reps() <= LOW_REPS ? BAND_LOW_REPS_PCT : BAND_MID_REPS_PCT;
+        if (Math.abs(pct) <= band) {
+            return Direction.SAME;
+        }
+        return pct > 0 ? Direction.UP : Direction.DOWN;
+    }
+
+    static Direction byReps(int before, int now) {
+        int diff = now - before;
+        if (diff >= 1) {
+            return Direction.UP;
+        }
+        return diff >= -1 ? Direction.SAME : Direction.DOWN;
+    }
+
+    public static long grams(double weightKg) {
+        return Math.round(weightKg * 1000);
+    }
+
+    private static boolean sameWeight(double a, double b) {
+        return grams(a) == grams(b);
+    }
+}

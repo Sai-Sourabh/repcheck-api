@@ -2,6 +2,7 @@ package com.repcheck.api.service;
 
 import com.repcheck.api.domain.FormCheck;
 import com.repcheck.api.domain.OneRMCalculator;
+import com.repcheck.api.domain.ProgressJudge;
 import com.repcheck.api.domain.OneRMCalculator.Delta;
 import com.repcheck.api.entity.ExerciseHistory;
 import com.repcheck.api.repository.ExerciseHistoryRepository;
@@ -69,9 +70,12 @@ public class HistoryService {
                               List<ExerciseHistory> rows) {
         Double previousMetric = null;
         double bestEver = 0;
+        ProgressJudge.TopSet previousTop = null;
+        Map<Long, Integer> repsAtWeight = new java.util.HashMap<>();
         for (Map.Entry<UUID, List<SetWithSession>> entry : bySession.entrySet()) {
             List<SetWithSession> sessionSets = entry.getValue();
             SetWithSession best = sessionSets.get(0);
+            SetWithSession top = null;
             double volume = 0;
             double topWeight = 0;
             int totalReps = 0;
@@ -85,10 +89,20 @@ public class HistoryService {
                 if (isBetter(set, best)) {
                     best = set;
                 }
+                if (clean(set) > 0 && (top == null || kg(set) > kg(top) || (kg(set) == kg(top) && clean(set) > clean(top)))) {
+                    top = set;
+                }
             }
             // Bodyweight sets have no load, so progress is clean reps times seconds held.
             double metric = best.estimatedOneRm() > 0 ? best.estimatedOneRm() : bodyweightScore(best);
             Delta delta = OneRMCalculator.delta(previousMetric, metric);
+            // Weighted lifts: the colour comes from the top set, like for like (see ProgressJudge).
+            ProgressJudge.TopSet currentTop = top != null && kg(top) > 0 ? new ProgressJudge.TopSet(kg(top), clean(top)) : null;
+            if (currentTop != null && delta.direction() != OneRMCalculator.Direction.NEW) {
+                delta = new Delta(delta.pct(), previousTop == null
+                        ? OneRMCalculator.Direction.NEW
+                        : ProgressJudge.judge(previousTop, currentTop, repsAtWeight));
+            }
 
             ExerciseHistory row = new ExerciseHistory();
             row.setUserId(userId);
@@ -110,6 +124,10 @@ public class HistoryService {
 
             previousMetric = metric;
             bestEver = Math.max(bestEver, metric);
+            if (currentTop != null) {
+                repsAtWeight.put(ProgressJudge.grams(currentTop.weightKg()), currentTop.reps());
+                previousTop = currentTop;
+            }
         }
     }
 
@@ -125,6 +143,10 @@ public class HistoryService {
     static double bodyweightScore(SetWithSession set) {
         Integer hold = set.holdSeconds();
         return (double) clean(set) * Math.max(1, hold == null ? 0 : hold);
+    }
+
+    private static double kg(SetWithSession set) {
+        return set.weightKg() == null ? 0 : set.weightKg();
     }
 
     private static int clean(SetWithSession set) {
