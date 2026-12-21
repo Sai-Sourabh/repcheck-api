@@ -2,6 +2,7 @@ package com.repcheck.api.service;
 
 import com.repcheck.api.dto.AdminDtos.AdminStatsResponse;
 import com.repcheck.api.dto.AdminDtos.DayCount;
+import com.repcheck.api.dto.AdminDtos.DemoVisit;
 import com.repcheck.api.dto.AdminDtos.RecentUser;
 import com.repcheck.api.exception.ApiException;
 import com.repcheck.api.security.JwtService;
@@ -119,8 +120,13 @@ public class AdminService {
                 rs.getTimestamp("created_at").toInstant(), rs.getLong("workouts"),
                 rs.getDate("last_workout") == null ? null : rs.getDate("last_workout").toLocalDate()));
 
+        long demo = count("SELECT count(*) FROM demo_visits");
+        long demo7 = count("SELECT count(*) FROM demo_visits WHERE created_at >= ?", java.sql.Timestamp.from(start7));
+        List<DemoVisit> demoVisits = jdbc.query("SELECT name, created_at FROM demo_visits ORDER BY created_at DESC LIMIT 200",
+                (rs, i) -> new DemoVisit(rs.getString("name"), rs.getTimestamp("created_at").toInstant()));
+
         return new AdminStatsResponse(total, newToday, new7, new30, active7, active30, workouts, workouts7, watch,
-                signups, daily, recent);
+                signups, daily, recent, demo, demo7, demoVisits);
     }
 
     private long count(String sql, Object... args) {

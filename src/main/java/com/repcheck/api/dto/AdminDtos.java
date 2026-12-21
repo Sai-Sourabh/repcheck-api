@@ -27,6 +27,10 @@ public final class AdminDtos {
             long activeLast7Days, long activeLast30Days,
             long totalWorkouts, long workoutsLast7Days, long watchSyncUsers,
             List<DayCount> signupsLast30Days, List<DayCount> workoutsLast30Days,
-            List<RecentUser> recentUsers) {
+            List<RecentUser> recentUsers,
+            long demoVisits, long demoVisitsLast7Days, List<DemoVisit> recentDemoVisits) {
+    }
+
+    public record DemoVisit(String name, Instant visitedAt) {
     }
 }

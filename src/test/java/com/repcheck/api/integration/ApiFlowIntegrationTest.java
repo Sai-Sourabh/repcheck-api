@@ -366,6 +366,12 @@ class ApiFlowIntegrationTest {
         mvc.perform(auth(delete("/api/exercises/" + custom.get("id").asText()))).andExpect(status().isNoContent());
         send(delete("/api/exercises/" + bench), null, 404);
 
+        // --- demo: anyone can say they opened it; the name shows up for the admin
+        mvc.perform(post("/api/demo/visits").contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("name", "  Priya  ")))).andExpect(status().isNoContent());
+        mvc.perform(post("/api/demo/visits").contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("name", "")))).andExpect(status().isBadRequest());
+
         // --- admin: a user token can't open it; the admin login can
         send(get("/api/admin/stats"), null, 401);
         mvc.perform(post("/api/admin/login").contentType(MediaType.APPLICATION_JSON)
@@ -383,6 +389,8 @@ class ApiFlowIntegrationTest {
         assertThat(stats.get("newToday").asLong()).isGreaterThanOrEqualTo(1);
         assertThat(stats.get("signupsLast30Days").size()).isEqualTo(30);
         assertThat(stats.get("recentUsers").get(0).has("email")).isTrue();
+        assertThat(stats.get("demoVisits").asLong()).isEqualTo(1);
+        assertThat(stats.get("recentDemoVisits").get(0).get("name").asText()).isEqualTo("Priya");
     }
 
     // ------------------------------------------------------------- helpers
