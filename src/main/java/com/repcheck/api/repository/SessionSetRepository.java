@@ -37,6 +37,14 @@ public interface SessionSetRepository extends JpaRepository<SessionSet, UUID> {
     List<SetWithSession> findForExercises(@Param("userId") UUID userId,
                                           @Param("exerciseIds") Collection<UUID> exerciseIds);
 
+    @Query("select new com.repcheck.api.repository.SetWithExerciseName("
+            + "e.name, e.muscleGroup, e.secondaryMuscles, e.category, s.weightKg, s.reps) "
+            + "from SessionSet s join WorkoutSession w on w.id = s.sessionId "
+            + "join Exercise e on e.id = s.exerciseId "
+            + "where w.userId = :userId and w.sessionDate between :from and :to")
+    List<SetWithExerciseName> findWithExerciseV2(@Param("userId") UUID userId, @Param("from") LocalDate from,
+                                                 @Param("to") LocalDate to);
+
     @Query("select new com.repcheck.api.repository.SetWithExercise("
             + "e.muscleGroup, e.secondaryMuscles, e.category, s.weightKg, s.reps) "
             + "from SessionSet s join WorkoutSession w on w.id = s.sessionId "

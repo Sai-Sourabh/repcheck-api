@@ -31,6 +31,8 @@ import com.repcheck.api.repository.ExerciseRepository;
 import com.repcheck.api.repository.MuscleWeeklyVolumeRepository;
 import com.repcheck.api.repository.SessionSetRepository;
 import com.repcheck.api.repository.SetWithExercise;
+import com.repcheck.api.repository.SetWithExerciseName;
+import com.repcheck.api.domain.DeltHeads;
 import com.repcheck.api.repository.WorkoutSessionRepository;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -318,12 +320,20 @@ public class AnalyticsService {
         LocalDate weekEnd = Weeks.endOf(weekStart);
         Map<String, double[]> totals = new LinkedHashMap<>();
         VolumeLandmarks.muscleGroups().forEach(m -> totals.put(m, new double[2]));
-        for (SetWithExercise set : sets.findWithExercise(userId, weekStart, weekEnd)) {
+        // Shoulders stay one muscle on screen; the three delt heads are counted only to judge volume.
+        double[] deltSets = new double[DeltHeads.Head.values().length];
+        for (SetWithExerciseName set : sets.findWithExerciseV2(userId, weekStart, weekEnd)) {
             double[] primary = totals.computeIfAbsent(set.muscleGroup(), k -> new double[2]);
             primary[0] += 1;
             primary[1] += set.weightKg() * set.reps();
+            if ("SHOULDERS".equals(set.muscleGroup())) {
+                deltSets[DeltHeads.primary(set.exerciseName()).ordinal()] += 1;
+            }
             for (String secondary : splitMuscles(set.secondaryMuscles())) {
                 totals.computeIfAbsent(secondary, k -> new double[2])[0] += 0.5;
+                if ("SHOULDERS".equals(secondary)) {
+                    deltSets[DeltHeads.secondary(set.category()).ordinal()] += 0.5;
+                }
             }
         }
 
@@ -347,8 +357,9 @@ public class AnalyticsService {
         for (Map.Entry<String, double[]> entry : totals.entrySet()) {
             double[] delta = deltas.get(entry.getKey());
             Double avgDelta = delta == null ? null : delta[0] / delta[1];
-            Recommendation recommendation = ProgressionRuleEngine.recommend(
-                    VolumeLandmarks.forMuscle(entry.getKey()), entry.getValue()[0], avgDelta, tsbPct);
+            Recommendation recommendation = "SHOULDERS".equals(entry.getKey())
+                    ? ProgressionRuleEngine.recommendShouldersV2(entry.getValue()[0], deltSets, avgDelta, tsbPct)
+                    : ProgressionRuleEngine.recommendV2(VolumeLandmarks.forMuscle(entry.getKey()), entry.getValue()[0], avgDelta, tsbPct);
 
             MuscleWeeklyVolume row = new MuscleWeeklyVolume();
             row.setUserId(userId);
