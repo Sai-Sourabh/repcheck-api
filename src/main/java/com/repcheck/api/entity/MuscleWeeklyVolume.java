@@ -6,6 +6,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 import java.time.LocalDate;
 import java.util.UUID;
 import lombok.Getter;
@@ -47,4 +48,8 @@ public class MuscleWeeklyVolume {
 
     @Column(name = "suggested_sets")
     private Integer suggestedSets;
+
+    /** Short note about a part of the muscle with no direct work. Worked out on read, not stored. */
+    @Transient
+    private String note;
 }

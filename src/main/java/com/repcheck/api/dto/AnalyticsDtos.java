@@ -23,7 +23,7 @@ public final class AnalyticsDtos {
 
     public record MuscleVolume(String muscleGroup, double totalSets, double totalVolumeKg,
                                double previousWeekSets, Integer targetSets, int mev, int mav, int mrv,
-                               String recommendation, String reason, Integer suggestedSets) {
+                               String recommendation, String reason, Integer suggestedSets, String note) {
     }
 
     /** complete = the week has ended, so the recommendations are final. */

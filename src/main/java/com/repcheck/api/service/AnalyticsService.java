@@ -33,6 +33,7 @@ import com.repcheck.api.repository.SessionSetRepository;
 import com.repcheck.api.repository.SetWithExercise;
 import com.repcheck.api.repository.SetWithExerciseName;
 import com.repcheck.api.domain.DeltHeads;
+import com.repcheck.api.domain.MuscleParts;
 import com.repcheck.api.repository.WorkoutSessionRepository;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -176,7 +177,7 @@ public class AnalyticsService {
                     last == null ? 0 : last.getTotalSets(),
                     last == null ? null : last.getSuggestedSets(),
                     landmarks.mev(), landmarks.mav(), landmarks.mrv(),
-                    row.getRecommendation(), row.getReason(), row.getSuggestedSets()));
+                    row.getRecommendation(), row.getReason(), row.getSuggestedSets(), row.getNote()));
             totalSets += row.getTotalSets();
             totalVolume += row.getTotalVolumeKg();
         }
@@ -322,12 +323,19 @@ public class AnalyticsService {
         VolumeLandmarks.muscleGroups().forEach(m -> totals.put(m, new double[2]));
         // Shoulders stay one muscle on screen; the three delt heads are counted only to judge volume.
         double[] deltSets = new double[DeltHeads.Head.values().length];
+        Map<String, Map<String, Double>> partSets = new HashMap<>();
+        Map<String, Double> directSets = new HashMap<>();
         for (SetWithExerciseName set : sets.findWithExerciseV2(userId, weekStart, weekEnd)) {
             double[] primary = totals.computeIfAbsent(set.muscleGroup(), k -> new double[2]);
             primary[0] += 1;
             primary[1] += set.weightKg() * set.reps();
             if ("SHOULDERS".equals(set.muscleGroup())) {
                 deltSets[DeltHeads.primary(set.exerciseName()).ordinal()] += 1;
+            }
+            directSets.merge(set.muscleGroup(), 1.0, Double::sum);
+            String part = MuscleParts.partOf(set.muscleGroup(), set.exerciseName());
+            if (part != null) {
+                partSets.computeIfAbsent(set.muscleGroup(), k -> new HashMap<>()).merge(part, 1.0, Double::sum);
             }
             for (String secondary : splitMuscles(set.secondaryMuscles())) {
                 totals.computeIfAbsent(secondary, k -> new double[2])[0] += 0.5;
@@ -370,6 +378,9 @@ public class AnalyticsService {
             row.setRecommendation(recommendation.action().name());
             row.setReason(recommendation.reason());
             row.setSuggestedSets(recommendation.suggestedSets());
+            row.setNote("SHOULDERS".equals(entry.getKey())
+                    ? (entry.getValue()[0] > 0 ? MuscleParts.shoulderNote(deltSets) : null)
+                    : MuscleParts.note(entry.getKey(), directSets.getOrDefault(entry.getKey(), 0.0), partSets.get(entry.getKey())));
             rows.add(row);
         }
         return rows;
