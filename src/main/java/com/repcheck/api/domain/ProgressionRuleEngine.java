@@ -135,32 +135,31 @@ public final class ProgressionRuleEngine {
         if (totalSets <= 0) {
             return recommendV2(VolumeLandmarks.forMuscle("SHOULDERS"), 0, avgDeltaPct, tsbPct);
         }
-        Recommendation increase = null;
-        DeltHeads.Head increaseHead = null;
+        int mavSum = 0;
+        int mrvSum = 0;
         for (DeltHeads.Head head : DeltHeads.Head.values()) {
             double sets = setsByHead[head.ordinal()];
-            Recommendation r = recommendV2(DeltHeads.landmarks(head), sets, avgDeltaPct, tsbPct);
-            int change = r.suggestedSets() - (int) Math.round(sets);
+            Landmarks l = DeltHeads.landmarks(head);
+            mavSum += l.mav();
+            mrvSum += l.mrv();
+            Recommendation r = recommendV2(l, sets, avgDeltaPct, tsbPct);
             if (r.action() == Action.DELOAD) {
                 String why = tsbPct != null && tsbPct < FatigueCalculator.OVERREACHING_PCT
                         ? r.reason()
                         : "Your " + DeltHeads.label(head) + " are getting more than they can recover from. Cut a few of those sets.";
-                return new Recommendation(Action.DELOAD, why, Math.max(1, total + change));
-            }
-            if (r.action() == Action.INCREASE && increase == null) {
-                increase = r;
-                increaseHead = head;
+                return new Recommendation(Action.DELOAD, why, Math.max(1, total + r.suggestedSets() - (int) Math.round(sets)));
             }
         }
-        if (increase != null) {
-            int change = Math.min(3, increase.suggestedSets() - (int) Math.round(setsByHead[increaseHead.ordinal()]));
-            return new Recommendation(Action.INCREASE,
-                    "Your " + DeltHeads.label(increaseHead) + " get little direct work. Add " + change + (change == 1 ? " set" : " sets")
-                            + " for them.", total + change);
+        for (DeltHeads.Head head : DeltHeads.Head.values()) {
+            double sets = setsByHead[head.ordinal()];
+            Landmarks l = DeltHeads.landmarks(head);
+            if (sets < l.mev()) {
+                int change = Math.max(1, Math.min(3, (int) Math.ceil(l.mev() - sets)));
+                return new Recommendation(Action.INCREASE, "Your " + DeltHeads.label(head) + " get little direct work. Add "
+                        + change + (change == 1 ? " set" : " sets") + " for them.", total + change);
+            }
         }
-        Recommendation overall = recommendV2(new Landmarks(0, Integer.MAX_VALUE, Integer.MAX_VALUE), totalSets, avgDeltaPct, tsbPct);
-        return new Recommendation(Action.MAINTAIN,
-                overall.action() == Action.MAINTAIN ? overall.reason() : "Each part of your shoulders is in a good range. Keep it.", total);
+        return recommendV2(new Landmarks(0, mavSum, mrvSum), totalSets, avgDeltaPct, tsbPct);
     }
 
     private static int deload(double weeklySets) {
