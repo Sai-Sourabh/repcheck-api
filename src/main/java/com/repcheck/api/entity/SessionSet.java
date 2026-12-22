@@ -1,5 +1,6 @@
 package com.repcheck.api.entity;
 
+import com.repcheck.api.domain.SetVariant;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -55,4 +56,19 @@ public class SessionSet {
     /** Seconds held per rep, or for the whole set when reps is 1 (plank). Null when not tracked. */
     @Column(name = "hold_seconds")
     private Integer holdSeconds;
+
+    /** Cable attachment and width, such as MAG_CLOSE. Null when not logged. */
+    private String grip;
+
+    /** One side at a time: weight and reps are per side. */
+    @Column(nullable = false)
+    private boolean unilateral;
+
+    /** Times the weight was moved per rep, for volume. See SetVariant.sides. */
+    @Column(nullable = false)
+    private int sides = 1;
+
+    public SetVariant variant() {
+        return new SetVariant(grip, unilateral);
+    }
 }

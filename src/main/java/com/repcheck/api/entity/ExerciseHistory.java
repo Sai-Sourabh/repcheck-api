@@ -1,5 +1,6 @@
 package com.repcheck.api.entity;
 
+import com.repcheck.api.domain.SetVariant;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -71,4 +72,14 @@ public class ExerciseHistory {
 
     @Column(name = "is_pr", nullable = false)
     private boolean pr;
+
+    /** Rows are per variant: one per exercise, grip and side mode in a session. */
+    private String grip;
+
+    @Column(nullable = false)
+    private boolean unilateral;
+
+    public SetVariant variant() {
+        return new SetVariant(grip, unilateral);
+    }
 }

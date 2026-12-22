@@ -13,12 +13,12 @@ public final class AnalyticsDtos {
     public record LiftCard(UUID exerciseId, String exerciseName, String muscleGroup, LocalDate sessionDate,
                            double bestOneRm, double bestWeightKg, int bestReps, Double deltaPct,
                            String deltaDirection, boolean pr, Double formPct, String formWarning,
-                           Double suggestedWeightKg, List<Double> trend) {
+                           Double suggestedWeightKg, List<Double> trend, String grip, boolean unilateral) {
     }
 
     public record HistoryPoint(LocalDate sessionDate, double bestOneRm, double bestWeightKg, int bestReps,
                                double totalVolumeKg, Double deltaPct, String deltaDirection, boolean pr,
-                               Double formPct) {
+                               Double formPct, String grip, boolean unilateral) {
     }
 
     public record MuscleVolume(String muscleGroup, double totalSets, double totalVolumeKg,
@@ -49,6 +49,7 @@ public final class AnalyticsDtos {
     }
 
     public record PrRecord(UUID exerciseId, String exerciseName, String muscleGroup, LocalDate sessionDate,
-                           double bestOneRm, double bestWeightKg, int bestReps) {
+                           double bestOneRm, double bestWeightKg, int bestReps,
+                           String grip, boolean unilateral) {
     }
 }

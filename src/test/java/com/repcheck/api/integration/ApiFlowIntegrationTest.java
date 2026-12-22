@@ -284,6 +284,52 @@ class ApiFlowIntegrationTest {
                 .get(0).get("sets").get(0).get("holdSeconds").asInt()).isEqualTo(3);
         send(post("/api/workouts"), workout(today, "Too long", holdSet(backExtension, 0, 1, 4000)), 400);
 
+        // --- grips: each one has its own chain, and sets logged without a grip stay a chain of their own
+        String pulldown = idByName(exercises, "Lat Pulldown");
+        send(post("/api/workouts"), workout(today.minusDays(9), "Pull old", set(pulldown, 50, 10)), 201);
+        JsonNode pullOne = send(post("/api/workouts"), workout(today.minusDays(7), "Pull 1",
+                gripSet(pulldown, 55, 10, "BAR_WIDE"), gripSet(pulldown, 55, 10, "BAR_WIDE"),
+                gripSet(pulldown, 60, 8, "MAG_CLOSE")), 201);
+        assertThat(pullOne.get("exercises").size()).isEqualTo(2);
+        assertThat(gripBlock(pullOne, "BAR_WIDE").get("deltaDirection").asText()).isEqualTo("NEW");
+        assertThat(gripBlock(pullOne, "BAR_WIDE").get("sets").size()).isEqualTo(2);
+        assertThat(gripBlock(pullOne, "MAG_CLOSE").get("deltaDirection").asText()).isEqualTo("NEW");
+        // Fewer reps with the bar, more with the MAG: one red, one green, though the MAG weight is higher than the bar's.
+        JsonNode pullTwo = send(post("/api/workouts"), workout(today.minusDays(2), "Pull 2",
+                gripSet(pulldown, 55, 7, "BAR_WIDE"), gripSet(pulldown, 60, 9, "MAG_CLOSE"),
+                gripSet(pulldown, 60, 9, "MAG_CLOSE")), 201);
+        assertThat(gripBlock(pullTwo, "BAR_WIDE").get("deltaDirection").asText()).isEqualTo("DOWN");
+        assertThat(gripBlock(pullTwo, "MAG_CLOSE").get("deltaDirection").asText()).isEqualTo("UP");
+        assertThat(gripBlock(pullTwo, "MAG_CLOSE").get("pr").asBoolean()).isTrue();
+        JsonNode pullPrevious = send(get("/api/workouts/previous?exerciseIds=" + pulldown), null, 200).get(0);
+        assertThat(pullPrevious.get("sets").size()).isEqualTo(3);
+        assertThat(pullPrevious.get("sets").get(0).get("grip").asText()).isEqualTo("BAR_WIDE");
+        assertThat(pullPrevious.get("variants").size()).isEqualTo(3);
+        for (JsonNode variant : pullPrevious.get("variants")) {
+            if (variant.get("grip").isNull()) {
+                assertThat(variant.get("sets").get(0).get("weightKg").asDouble()).isEqualTo(50.0);
+            } else if ("MAG_CLOSE".equals(variant.get("grip").asText())) {
+                assertThat(variant.get("sets").size()).isEqualTo(2);
+            }
+        }
+        for (JsonNode lift : send(get("/api/analytics/lifts"), null, 200)) {
+            if (pulldown.equals(lift.get("exerciseId").asText())) {
+                assertThat(lift.get("grip").asText()).isEqualTo("MAG_CLOSE");
+                assertThat(lift.get("trend").size()).isEqualTo(2);
+            }
+        }
+        send(post("/api/workouts"), workout(today, "Bad grip", gripSet(pulldown, 55, 10, "ROPE")), 400);
+
+        // --- one side at a time: its own chain; machine volume counts both sides, dumbbells are logged per hand already
+        String legExtension = idByName(exercises, "Leg Extension");
+        String curl = idByName(exercises, "Dumbbell Curl");
+        send(post("/api/workouts"), workout(today.minusDays(6), "Both legs", set(legExtension, 60, 10)), 201);
+        JsonNode oneSide = send(post("/api/workouts"), workout(today.minusDays(4), "One leg",
+                sideSet(legExtension, 25, 10), sideSet(curl, 14, 10)), 201);
+        assertThat(oneSide.get("totalVolumeKg").asDouble()).isEqualTo(25 * 10 * 2 + 14 * 10);
+        assertThat(block(oneSide, legExtension).get("unilateral").asBoolean()).isTrue();
+        assertThat(block(oneSide, legExtension).get("deltaDirection").asText()).isEqualTo("NEW");
+
         // --- the Android app (origin https://localhost) passes CORS
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options("/api/sleep")
                         .header("Origin", "https://localhost").header("Access-Control-Request-Method", "GET"))
@@ -430,6 +476,23 @@ class ApiFlowIntegrationTest {
 
     private static Map<String, Object> holdSet(String exerciseId, double weightKg, int reps, int holdSeconds) {
         return Map.of("exerciseId", exerciseId, "weightKg", weightKg, "reps", reps, "holdSeconds", holdSeconds);
+    }
+
+    private static Map<String, Object> gripSet(String exerciseId, double weightKg, int reps, String grip) {
+        return Map.of("exerciseId", exerciseId, "weightKg", weightKg, "reps", reps, "grip", grip);
+    }
+
+    private static Map<String, Object> sideSet(String exerciseId, double weightKg, int reps) {
+        return Map.of("exerciseId", exerciseId, "weightKg", weightKg, "reps", reps, "unilateral", true);
+    }
+
+    private static JsonNode gripBlock(JsonNode workout, String grip) {
+        for (JsonNode block : workout.get("exercises")) {
+            if (grip.equals(block.get("grip").asText())) {
+                return block;
+            }
+        }
+        throw new AssertionError("Grip " + grip + " not in workout");
     }
 
     @SafeVarargs

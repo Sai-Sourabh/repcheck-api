@@ -3,6 +3,7 @@ package com.repcheck.api.service;
 import com.repcheck.api.domain.FormCheck;
 import com.repcheck.api.domain.OneRMCalculator;
 import com.repcheck.api.domain.ProgressJudge;
+import com.repcheck.api.domain.SetVariant;
 import com.repcheck.api.domain.OneRMCalculator.Delta;
 import com.repcheck.api.entity.ExerciseHistory;
 import com.repcheck.api.repository.ExerciseHistoryRepository;
@@ -18,8 +19,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Maintains exercise_history: one pre-computed row per exercise per session
- * holding the best estimated 1RM and its change against the session before.
+ * Maintains exercise_history: one pre-computed row per exercise and variant (grip, one side at a time)
+ * per session, holding the best estimated 1RM and its change against the last session with that variant.
  */
 @Service
 public class HistoryService {
@@ -51,22 +52,27 @@ public class HistoryService {
         if (exerciseIds.isEmpty()) {
             return List.of();
         }
-        // exercise -> session -> sets, both in date order
-        Map<UUID, Map<UUID, List<SetWithSession>>> byExercise = new LinkedHashMap<>();
+        // exercise and variant -> session -> sets, both in date order
+        Map<Chain, Map<UUID, List<SetWithSession>>> byChain = new LinkedHashMap<>();
         for (SetWithSession set : sets.findForExercises(userId, exerciseIds)) {
-            byExercise.computeIfAbsent(set.exerciseId(), k -> new LinkedHashMap<>())
+            Chain chain = new Chain(set.exerciseId(), new SetVariant(set.grip(), Boolean.TRUE.equals(set.unilateral())));
+            byChain.computeIfAbsent(chain, k -> new LinkedHashMap<>())
                     .computeIfAbsent(set.sessionId(), k -> new ArrayList<>()).add(set);
         }
         histories.deleteForExercises(userId, exerciseIds);
 
         List<ExerciseHistory> rows = new ArrayList<>();
-        for (Map.Entry<UUID, Map<UUID, List<SetWithSession>>> exercise : byExercise.entrySet()) {
-            chain(userId, exercise.getKey(), exercise.getValue(), rows);
+        for (Map.Entry<Chain, Map<UUID, List<SetWithSession>>> entry : byChain.entrySet()) {
+            chain(userId, entry.getKey(), entry.getValue(), rows);
         }
         return histories.saveAll(rows);
     }
 
-    private static void chain(UUID userId, UUID exerciseId, Map<UUID, List<SetWithSession>> bySession,
+    /** Sets that may be compared with each other. */
+    private record Chain(UUID exerciseId, SetVariant variant) {
+    }
+
+    private static void chain(UUID userId, Chain chain, Map<UUID, List<SetWithSession>> bySession,
                               List<ExerciseHistory> rows) {
         Double previousMetric = null;
         double bestEver = 0;
@@ -82,7 +88,7 @@ public class HistoryService {
             int cleanReps = 0;
             for (SetWithSession set : sessionSets) {
                 // Volume counts every rep; progress below counts clean reps only.
-                volume += set.weightKg() * set.reps();
+                volume += set.weightKg() * set.reps() * set.sides();
                 topWeight = Math.max(topWeight, set.weightKg());
                 totalReps += set.reps();
                 cleanReps += clean(set);
@@ -106,7 +112,9 @@ public class HistoryService {
 
             ExerciseHistory row = new ExerciseHistory();
             row.setUserId(userId);
-            row.setExerciseId(exerciseId);
+            row.setExerciseId(chain.exerciseId());
+            row.setGrip(chain.variant().grip());
+            row.setUnilateral(chain.variant().unilateral());
             row.setSessionId(entry.getKey());
             row.setSessionDate(best.sessionDate());
             row.setBestOneRm(best.estimatedOneRm());

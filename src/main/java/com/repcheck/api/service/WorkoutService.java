@@ -2,12 +2,14 @@ package com.repcheck.api.service;
 
 import com.repcheck.api.domain.FormCheck;
 import com.repcheck.api.domain.OneRMCalculator;
+import com.repcheck.api.domain.SetVariant;
 import com.repcheck.api.dto.WorkoutDtos.CreateWorkoutRequest;
 import com.repcheck.api.dto.WorkoutDtos.ExerciseBlock;
 import com.repcheck.api.dto.WorkoutDtos.PageResponse;
 import com.repcheck.api.dto.WorkoutDtos.PreviousPerformance;
 import com.repcheck.api.dto.WorkoutDtos.SetRequest;
 import com.repcheck.api.dto.WorkoutDtos.SetResponse;
+import com.repcheck.api.dto.WorkoutDtos.VariantPerformance;
 import com.repcheck.api.dto.WorkoutDtos.WorkoutDetail;
 import com.repcheck.api.dto.WorkoutDtos.WorkoutSummary;
 import com.repcheck.api.entity.Exercise;
@@ -90,7 +92,7 @@ public class WorkoutService {
             if (set.cleanReps() != null && set.cleanReps() > set.reps()) {
                 throw ApiException.badRequest("cleanReps cannot be more than reps");
             }
-            volume += set.weightKg() * set.reps();
+            volume += set.weightKg() * set.reps() * sides(set, exerciseById);
         }
         WorkoutSession session = new WorkoutSession();
         session.setUserId(userId);
@@ -118,20 +120,23 @@ public class WorkoutService {
                     FormCheck.effectiveReps(set.reps(), set.cleanReps())));
             row.setRestSeconds(set.restSeconds());
             row.setHoldSeconds(set.holdSeconds() != null && set.holdSeconds() > 0 ? set.holdSeconds() : null);
+            row.setGrip(set.grip());
+            row.setUnilateral(Boolean.TRUE.equals(set.unilateral()));
+            row.setSides(sides(set, exerciseById));
             rows.add(row);
         }
         sets.saveAll(rows);
         sets.flush();
 
-        Map<UUID, ExerciseHistory> historyByExercise = new HashMap<>();
+        Map<BlockKey, ExerciseHistory> historyByBlock = new HashMap<>();
         for (ExerciseHistory h : historyService.rebuildAll(userId, exerciseIds)) {
             if (h.getSessionId().equals(session.getId())) {
-                historyByExercise.put(h.getExerciseId(), h);
+                historyByBlock.put(new BlockKey(h.getExerciseId(), h.variant()), h);
             }
         }
         analyticsService.onWorkoutChanged(userId, date);
         // Built from what is already in memory, so the reply costs no extra queries.
-        return toDetail(session, rows, exerciseById, historyByExercise);
+        return toDetail(session, rows, exerciseById, historyByBlock);
     }
 
     @Transactional
@@ -157,21 +162,30 @@ public class WorkoutService {
         Set<UUID> ids = new LinkedHashSet<>();
         sessionSets.forEach(s -> ids.add(s.getExerciseId()));
         Map<UUID, Exercise> exerciseById = loadExercises(ids);
-        Map<UUID, ExerciseHistory> historyByExercise = new HashMap<>();
-        histories.findBySessionIdIn(List.of(sessionId)).forEach(h -> historyByExercise.put(h.getExerciseId(), h));
-        return toDetail(session, sessionSets, exerciseById, historyByExercise);
+        Map<BlockKey, ExerciseHistory> historyByBlock = new HashMap<>();
+        histories.findBySessionIdIn(List.of(sessionId)).forEach(h -> historyByBlock.put(new BlockKey(h.getExerciseId(), h.variant()), h));
+        return toDetail(session, sessionSets, exerciseById, historyByBlock);
+    }
+
+    /** One block on the workout page: an exercise done one way. */
+    private record BlockKey(UUID exerciseId, SetVariant variant) {
+    }
+
+    private static int sides(SetRequest set, Map<UUID, Exercise> exerciseById) {
+        return SetVariant.sides(Boolean.TRUE.equals(set.unilateral()), exerciseById.get(set.exerciseId()).getEquipment());
     }
 
     private static WorkoutDetail toDetail(WorkoutSession session, List<SessionSet> sessionSets,
                                           Map<UUID, Exercise> exerciseById,
-                                          Map<UUID, ExerciseHistory> historyByExercise) {
-        Map<UUID, List<SessionSet>> byExercise = new LinkedHashMap<>();
-        sessionSets.forEach(s -> byExercise.computeIfAbsent(s.getExerciseId(), k -> new ArrayList<>()).add(s));
+                                          Map<BlockKey, ExerciseHistory> historyByBlock) {
+        Map<BlockKey, List<SessionSet>> byBlock = new LinkedHashMap<>();
+        sessionSets.forEach(s -> byBlock.computeIfAbsent(new BlockKey(s.getExerciseId(), s.variant()), k -> new ArrayList<>()).add(s));
         List<ExerciseBlock> blocks = new ArrayList<>();
-        for (Map.Entry<UUID, List<SessionSet>> entry : byExercise.entrySet()) {
-            Exercise exercise = exerciseById.get(entry.getKey());
-            ExerciseHistory history = historyByExercise.get(entry.getKey());
-            blocks.add(new ExerciseBlock(entry.getKey(),
+        for (Map.Entry<BlockKey, List<SessionSet>> entry : byBlock.entrySet()) {
+            BlockKey key = entry.getKey();
+            Exercise exercise = exerciseById.get(key.exerciseId());
+            ExerciseHistory history = historyByBlock.get(key);
+            blocks.add(new ExerciseBlock(key.exerciseId(),
                     exercise == null ? "Unknown" : exercise.getName(),
                     exercise == null ? null : exercise.getMuscleGroup(),
                     history == null ? 0 : history.getBestOneRm(),
@@ -179,6 +193,7 @@ public class WorkoutService {
                     history == null ? "NEW" : history.getDeltaDirection(),
                     history != null && history.isPr(),
                     history == null ? null : FormCheck.formPct(history.getTotalReps(), history.getCleanReps()),
+                    key.variant().grip(), key.variant().unilateral(),
                     entry.getValue().stream().map(WorkoutService::toSetResponse).toList()));
         }
         return new WorkoutDetail(session.getId(), session.getName(), session.getSessionDate(),
@@ -224,20 +239,25 @@ public class WorkoutService {
         return new PageResponse<>(items, found.getNumber(), found.getSize(), found.getTotalElements());
     }
 
-    /** Last logged performance for each exercise, used as the "last time" hint. Two queries in total. */
+    /**
+     * Last logged performance for each exercise, used as the "last time" hint, plus the last time for each
+     * grip and side mode so today's sets are compared like for like. Two queries in total.
+     */
     @Transactional(readOnly = true)
     public List<PreviousPerformance> previous(UUID userId, Collection<UUID> exerciseIds) {
         Set<UUID> wanted = new LinkedHashSet<>(exerciseIds);
         if (wanted.isEmpty()) {
             return List.of();
         }
-        // Ordered oldest first, so the last row seen per exercise is the latest.
+        // Ordered oldest first, so the last row seen per exercise (and per variant) is the latest.
         Map<UUID, ExerciseHistory> latest = new HashMap<>();
+        Map<UUID, Map<SetVariant, ExerciseHistory>> latestByVariant = new HashMap<>();
         for (ExerciseHistory h : histories.findByUserIdAndExerciseIdInOrderBySessionDateAsc(userId, wanted)) {
             latest.put(h.getExerciseId(), h);
+            latestByVariant.computeIfAbsent(h.getExerciseId(), k -> new LinkedHashMap<>()).put(h.variant(), h);
         }
         Set<UUID> sessionIds = new HashSet<>();
-        latest.values().forEach(h -> sessionIds.add(h.getSessionId()));
+        latestByVariant.values().forEach(rows -> rows.values().forEach(h -> sessionIds.add(h.getSessionId())));
         Map<String, List<SessionSet>> setsBySessionAndExercise = new HashMap<>();
         if (!sessionIds.isEmpty()) {
             List<SessionSet> found = new ArrayList<>(sets.findBySessionIdIn(sessionIds));
@@ -257,7 +277,15 @@ public class WorkoutService {
                     .getOrDefault(last.getSessionId() + "/" + exerciseId, List.of()).stream()
                     .map(WorkoutService::toSetResponse)
                     .toList();
-            result.add(new PreviousPerformance(exerciseId, last.getSessionDate(), last.getBestOneRm(), lastSets));
+            List<VariantPerformance> variants = new ArrayList<>();
+            for (ExerciseHistory row : latestByVariant.get(exerciseId).values()) {
+                variants.add(new VariantPerformance(row.getGrip(), row.isUnilateral(), row.getSessionDate(),
+                        setsBySessionAndExercise.getOrDefault(row.getSessionId() + "/" + exerciseId, List.of()).stream()
+                                .filter(s -> s.variant().equals(row.variant()))
+                                .map(WorkoutService::toSetResponse)
+                                .toList()));
+            }
+            result.add(new PreviousPerformance(exerciseId, last.getSessionDate(), last.getBestOneRm(), lastSets, variants));
         }
         return result;
     }
@@ -274,6 +302,7 @@ public class WorkoutService {
 
     private static SetResponse toSetResponse(SessionSet set) {
         return new SetResponse(set.getSetNumber(), set.getWeightKg(), set.getReps(), set.getCleanReps(),
-                set.getEstimatedOneRm(), set.getRestSeconds(), set.getHoldSeconds());
+                set.getEstimatedOneRm(), set.getRestSeconds(), set.getHoldSeconds(),
+                set.getGrip(), set.isUnilateral());
     }
 }

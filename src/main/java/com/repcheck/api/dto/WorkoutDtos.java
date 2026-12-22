@@ -1,10 +1,12 @@
 package com.repcheck.api.dto;
 
+import com.repcheck.api.domain.SetVariant;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
@@ -24,7 +26,11 @@ public final class WorkoutDtos {
             @Min(0) @Max(500) Integer cleanReps,
             @PositiveOrZero Integer restSeconds,
             /** Seconds held per rep (or for the set, for a plank). Optional. */
-            @Min(0) @Max(3600) Integer holdSeconds) {
+            @Min(0) @Max(3600) Integer holdSeconds,
+            /** Cable attachment and width, such as MAG_CLOSE. Optional. */
+            @Pattern(regexp = SetVariant.GRIPS) String grip,
+            /** One side at a time; weight and reps are per side. Optional. */
+            Boolean unilateral) {
     }
 
     public record CreateWorkoutRequest(
@@ -38,12 +44,14 @@ public final class WorkoutDtos {
 
     /** cleanReps is null when every rep was clean. estimatedOneRm is based on clean reps only. */
     public record SetResponse(int setNumber, double weightKg, int reps, Integer cleanReps,
-                              double estimatedOneRm, Integer restSeconds, Integer holdSeconds) {
+                              double estimatedOneRm, Integer restSeconds, Integer holdSeconds,
+                              String grip, boolean unilateral) {
     }
 
+    /** One per exercise and variant: bar and MAG sets of the same lift are separate blocks with their own arrow. */
     public record ExerciseBlock(UUID exerciseId, String exerciseName, String muscleGroup, double bestOneRm,
                                 Double deltaPct, String deltaDirection, boolean pr, Double formPct,
-                                List<SetResponse> sets) {
+                                String grip, boolean unilateral, List<SetResponse> sets) {
     }
 
     public record WorkoutDetail(UUID id, String name, LocalDate sessionDate, Integer durationMinutes,
@@ -56,9 +64,13 @@ public final class WorkoutDtos {
                                  int upCount, int downCount, int prCount) {
     }
 
-    /** What the user did last time on an exercise, shown as a hint while logging. */
+    /** Last time an exercise was done with one grip (or one side at a time). */
+    public record VariantPerformance(String grip, boolean unilateral, LocalDate sessionDate, List<SetResponse> sets) {
+    }
+
+    /** What the user did last time on an exercise, shown as a hint while logging. sets = that whole session. */
     public record PreviousPerformance(UUID exerciseId, LocalDate sessionDate, double bestOneRm,
-                                      List<SetResponse> sets) {
+                                      List<SetResponse> sets, List<VariantPerformance> variants) {
     }
 
     public record PageResponse<T>(List<T> items, int page, int size, long total) {

@@ -248,7 +248,10 @@ public class AnalyticsService {
                 byCategory.getOrDefault("CORE", 0.0), ratio, muscles);
     }
 
-    /** One card per exercise the user has ever logged, most recently trained first. */
+    /**
+     * One card per exercise the user has ever logged, most recently trained first. With several grips the card
+     * follows the one used for most sets in the latest session, and its trend holds only that grip.
+     */
     @Transactional(readOnly = true)
     public List<LiftCard> lifts(UUID userId) {
         Map<UUID, List<ExerciseHistory>> byExercise = groupByExercise(userId);
@@ -259,8 +262,10 @@ public class AnalyticsService {
             if (exercise == null) {
                 continue;
             }
-            List<ExerciseHistory> chain = entry.getValue();
-            ExerciseHistory latest = chain.get(chain.size() - 1);
+            ExerciseHistory latest = mainRow(entry.getValue());
+            List<ExerciseHistory> chain = entry.getValue().stream()
+                    .filter(h -> h.variant().equals(latest.variant()))
+                    .toList();
             List<Double> trend = chain.subList(Math.max(0, chain.size() - TREND_POINTS), chain.size()).stream()
                     .map(ExerciseHistory::getBestOneRm)
                     .toList();
@@ -273,7 +278,7 @@ public class AnalyticsService {
                     FormCheck.formPct(latest.getTotalReps(), latest.getCleanReps()),
                     warning == null ? null : warning.message(),
                     warning == null ? null : warning.suggestedWeightKg(),
-                    trend));
+                    trend, latest.getGrip(), latest.isUnilateral()));
         }
         cards.sort(Comparator.comparing(LiftCard::sessionDate).reversed()
                 .thenComparing(LiftCard::exerciseName));
@@ -285,7 +290,7 @@ public class AnalyticsService {
         return histories.findByUserIdAndExerciseIdOrderBySessionDateAsc(userId, exerciseId).stream()
                 .map(h -> new HistoryPoint(h.getSessionDate(), h.getBestOneRm(), h.getBestWeightKg(),
                         h.getBestReps(), h.getTotalVolumeKg(), h.getDeltaPct(), h.getDeltaDirection(), h.isPr(),
-                        FormCheck.formPct(h.getTotalReps(), h.getCleanReps())))
+                        FormCheck.formPct(h.getTotalReps(), h.getCleanReps()), h.getGrip(), h.isUnilateral()))
                 .toList();
     }
 
@@ -308,7 +313,8 @@ public class AnalyticsService {
                 }
             }
             records.add(new PrRecord(exercise.getId(), exercise.getName(), exercise.getMuscleGroup(),
-                    best.getSessionDate(), best.getBestOneRm(), best.getBestWeightKg(), best.getBestReps()));
+                    best.getSessionDate(), best.getBestOneRm(), best.getBestWeightKg(), best.getBestReps(),
+                    best.getGrip(), best.isUnilateral()));
         }
         records.sort(Comparator.comparing(PrRecord::sessionDate).reversed());
         return records;
@@ -328,7 +334,7 @@ public class AnalyticsService {
         for (SetWithExerciseName set : sets.findWithExerciseV2(userId, weekStart, weekEnd)) {
             double[] primary = totals.computeIfAbsent(set.muscleGroup(), k -> new double[2]);
             primary[0] += 1;
-            primary[1] += set.weightKg() * set.reps();
+            primary[1] += set.weightKg() * set.reps() * set.sides();
             if ("SHOULDERS".equals(set.muscleGroup())) {
                 deltSets[DeltHeads.primary(set.exerciseName()).ordinal()] += 1;
             }
@@ -397,6 +403,18 @@ public class AnalyticsService {
         return dailyLoads.findFirstByUserIdAndLoadDateLessThanEqualOrderByLoadDateDesc(userId, day)
                 .map(d -> FatigueCalculator.tsbPercent(d.getAtl(), d.getCtl()))
                 .orElse(null);
+    }
+
+    /** The latest session's row with the most sets (one row per grip or side mode). Rows are oldest first. */
+    private static ExerciseHistory mainRow(List<ExerciseHistory> rows) {
+        ExerciseHistory last = rows.get(rows.size() - 1);
+        ExerciseHistory main = last;
+        for (ExerciseHistory row : rows) {
+            if (row.getSessionId().equals(last.getSessionId()) && row.getTotalSets() > main.getTotalSets()) {
+                main = row;
+            }
+        }
+        return main;
     }
 
     private Map<UUID, List<ExerciseHistory>> groupByExercise(UUID userId) {
