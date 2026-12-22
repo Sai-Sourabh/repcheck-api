@@ -29,4 +29,12 @@ public interface ExerciseHistoryRepository extends JpaRepository<ExerciseHistory
     @Modifying
     @Query("delete from ExerciseHistory h where h.userId = :userId and h.exerciseId = :exerciseId")
     void deleteForExercise(@Param("userId") UUID userId, @Param("exerciseId") UUID exerciseId);
+
+    @Query("select distinct new com.repcheck.api.repository.UserExercise(h.userId, h.exerciseId) "
+            + "from ExerciseHistory h where h.rulesVersion < :version")
+    List<UserExercise> findJudgedBefore(@Param("version") int version);
+
+    /** One rebuild at a time per user, until the transaction ends: two at once would leave duplicate rows. */
+    @Query(value = "select 1 from pg_advisory_xact_lock(hashtext(:userId))", nativeQuery = true)
+    Integer lockUser(@Param("userId") String userId);
 }

@@ -22,6 +22,10 @@ public final class ProgressJudge {
     public static final int LOW_REPS = 10;
     public static final double BAND_LOW_REPS_PCT = 2.5;
     public static final double BAND_MID_REPS_PCT = 4.0;
+    public static final double BAND_HIGH_REPS_PCT = 5.0;
+    /** The rep range the app plans in: all sets at the top means add weight and start again from the bottom. */
+    public static final int RANGE_TOP = 12;
+    public static final int RANGE_BOTTOM = 6;
 
     private ProgressJudge() {
     }
@@ -63,6 +67,54 @@ public final class ProgressJudge {
         }
         double pct = (now - before) / before * 100.0;
         double band = previous.reps() <= LOW_REPS && current.reps() <= LOW_REPS ? BAND_LOW_REPS_PCT : BAND_MID_REPS_PCT;
+        if (Math.abs(pct) <= band) {
+            return Direction.SAME;
+        }
+        return pct > 0 ? Direction.UP : Direction.DOWN;
+    }
+
+    /**
+     * V2 of {@link #judge}, with two changes:
+     * <ol>
+     *   <li>Moving up in weight after reaching 12 on every set is never a slip while at least 6 reps are clean:
+     *       it is what the app asks for. Progress when the estimated 1RM rose or the reps beat the last time at
+     *       this weight, otherwise a hold.</li>
+     *   <li>Above 12 reps the estimate is used after all, but only a change over 5% counts.</li>
+     * </ol>
+     *
+     * @param previousToppedOut every set of the previous session reached 12 clean reps
+     */
+    public static Direction judgeV2(TopSet previous, TopSet current, Map<Long, Integer> repsAtWeight,
+                                    boolean previousToppedOut) {
+        if (previous == null) {
+            return Direction.NEW;
+        }
+        if (sameWeight(previous.weightKg(), current.weightKg())) {
+            return byReps(previous.reps(), current.reps());
+        }
+        double before = OneRMCalculator.estimate(previous.weightKg(), previous.reps());
+        double now = OneRMCalculator.estimate(current.weightKg(), current.reps());
+        Integer earlier = repsAtWeight == null ? null : repsAtWeight.get(grams(current.weightKg()));
+        boolean heavier = current.weightKg() > previous.weightKg();
+        if (previousToppedOut && heavier && current.reps() >= RANGE_BOTTOM) {
+            return now > before || (earlier != null && current.reps() > earlier) ? Direction.UP : Direction.SAME;
+        }
+        if (earlier != null) {
+            return byReps(earlier, current.reps());
+        }
+        if (heavier && current.reps() >= previous.reps()) {
+            return Direction.UP;
+        }
+        if (!heavier && current.reps() < previous.reps()) {
+            return Direction.DOWN;
+        }
+        if (before <= 0) {
+            return now > 0 ? Direction.UP : Direction.SAME;
+        }
+        int mostReps = Math.max(previous.reps(), current.reps());
+        double band = mostReps > HIGH_REPS ? BAND_HIGH_REPS_PCT
+                : mostReps > LOW_REPS ? BAND_MID_REPS_PCT : BAND_LOW_REPS_PCT;
+        double pct = (now - before) / before * 100.0;
         if (Math.abs(pct) <= band) {
             return Direction.SAME;
         }

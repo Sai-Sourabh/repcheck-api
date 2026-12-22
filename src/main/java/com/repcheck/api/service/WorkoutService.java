@@ -9,6 +9,7 @@ import com.repcheck.api.dto.WorkoutDtos.PageResponse;
 import com.repcheck.api.dto.WorkoutDtos.PreviousPerformance;
 import com.repcheck.api.dto.WorkoutDtos.SetRequest;
 import com.repcheck.api.dto.WorkoutDtos.SetResponse;
+import com.repcheck.api.dto.WorkoutDtos.TopSetResponse;
 import com.repcheck.api.dto.WorkoutDtos.VariantPerformance;
 import com.repcheck.api.dto.WorkoutDtos.WorkoutDetail;
 import com.repcheck.api.dto.WorkoutDtos.WorkoutSummary;
@@ -252,9 +253,14 @@ public class WorkoutService {
         // Ordered oldest first, so the last row seen per exercise (and per variant) is the latest.
         Map<UUID, ExerciseHistory> latest = new HashMap<>();
         Map<UUID, Map<SetVariant, ExerciseHistory>> latestByVariant = new HashMap<>();
+        Map<BlockKey, Map<Double, Integer>> repsByWeight = new HashMap<>();
         for (ExerciseHistory h : histories.findByUserIdAndExerciseIdInOrderBySessionDateAsc(userId, wanted)) {
             latest.put(h.getExerciseId(), h);
             latestByVariant.computeIfAbsent(h.getExerciseId(), k -> new LinkedHashMap<>()).put(h.variant(), h);
+            if (h.getTopSetWeightKg() != null) {
+                repsByWeight.computeIfAbsent(new BlockKey(h.getExerciseId(), h.variant()), k -> new LinkedHashMap<>())
+                        .put(h.getTopSetWeightKg(), h.getTopSetReps());
+            }
         }
         Set<UUID> sessionIds = new HashSet<>();
         latestByVariant.values().forEach(rows -> rows.values().forEach(h -> sessionIds.add(h.getSessionId())));
@@ -283,6 +289,9 @@ public class WorkoutService {
                         setsBySessionAndExercise.getOrDefault(row.getSessionId() + "/" + exerciseId, List.of()).stream()
                                 .filter(s -> s.variant().equals(row.variant()))
                                 .map(WorkoutService::toSetResponse)
+                                .toList(),
+                        repsByWeight.getOrDefault(new BlockKey(exerciseId, row.variant()), Map.of()).entrySet().stream()
+                                .map(e -> new TopSetResponse(e.getKey(), e.getValue()))
                                 .toList()));
             }
             result.add(new PreviousPerformance(exerciseId, last.getSessionDate(), last.getBestOneRm(), lastSets, variants));

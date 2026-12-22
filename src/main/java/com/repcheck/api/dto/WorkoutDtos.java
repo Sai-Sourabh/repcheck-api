@@ -64,8 +64,15 @@ public final class WorkoutDtos {
                                  int upCount, int downCount, int prCount) {
     }
 
-    /** Last time an exercise was done with one grip (or one side at a time). */
-    public record VariantPerformance(String grip, boolean unilateral, LocalDate sessionDate, List<SetResponse> sets) {
+    public record TopSetResponse(double weightKg, int reps) {
+    }
+
+    /**
+     * Last time an exercise was done with one grip (or one side at a time).
+     * topSets = clean reps the last time each weight was the top set, so the live colour matches the saved one.
+     */
+    public record VariantPerformance(String grip, boolean unilateral, LocalDate sessionDate, List<SetResponse> sets,
+                                     List<TopSetResponse> topSets) {
     }
 
     /** What the user did last time on an exercise, shown as a hint while logging. sets = that whole session. */

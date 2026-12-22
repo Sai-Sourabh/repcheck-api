@@ -66,4 +66,43 @@ class ProgressJudgeTest {
     void firstSessionIsNew() {
         assertThat(ProgressJudge.judge(null, new TopSet(40, 7), new HashMap<>())).isEqualTo(Direction.NEW);
     }
+
+    private static Direction v2(double w0, int r0, double w1, int r1, boolean toppedOut) {
+        return ProgressJudge.judgeV2(new TopSet(w0, r0), new TopSet(w1, r1), new HashMap<>(), toppedOut);
+    }
+
+    @Test
+    void v2MovingUpAfterTwelvesIsNeverASlipFromSixReps() {
+        // What the app asks for: 12 on every set, then more weight for 6 or more.
+        assertThat(v2(50, 12, 52.5, 6, true)).isEqualTo(Direction.SAME);
+        assertThat(v2(50, 12, 52.5, 10, true)).isEqualTo(Direction.SAME);
+        assertThat(v2(50, 12, 52.5, 11, true)).isEqualTo(Direction.UP);
+        assertThat(v2(50, 13, 55, 12, true)).isEqualTo(Direction.UP);
+        // Too heavy, or the sets had not all reached 12: judged as usual.
+        assertThat(v2(50, 12, 52.5, 5, true)).isEqualTo(Direction.DOWN);
+        assertThat(v2(50, 12, 52.5, 6, false)).isEqualTo(Direction.DOWN);
+        // Fewer reps than an earlier day at that weight is still a hold; more is progress.
+        Map<Long, Integer> history = new HashMap<>();
+        history.put(ProgressJudge.grams(52.5), 8);
+        assertThat(ProgressJudge.judgeV2(new TopSet(50, 12), new TopSet(52.5, 6), history, true)).isEqualTo(Direction.SAME);
+        assertThat(ProgressJudge.judgeV2(new TopSet(50, 12), new TopSet(52.5, 9), history, true)).isEqualTo(Direction.UP);
+    }
+
+    @Test
+    void v2UsesAFivePercentBandAboveTwelveReps() {
+        assertThat(v2(50, 13, 55, 12, false)).isEqualTo(Direction.UP); // +7.4%
+        assertThat(v2(50, 13, 52.5, 12, false)).isEqualTo(Direction.SAME); // +2.6%
+        assertThat(v2(50, 13, 45, 15, false)).isEqualTo(Direction.DOWN); // -5.8%
+    }
+
+    @Test
+    void v2KeepsTheOtherRules() {
+        assertThat(v2(35, 10, 35, 11, false)).isEqualTo(Direction.UP);
+        assertThat(v2(35, 12, 35, 11, true)).isEqualTo(Direction.SAME);
+        assertThat(v2(80, 5, 85, 5, false)).isEqualTo(Direction.UP);
+        assertThat(v2(40, 8, 35, 7, false)).isEqualTo(Direction.DOWN);
+        assertThat(v2(40, 7, 35, 12, false)).isEqualTo(Direction.SAME);
+        assertThat(v2(40, 7, 35, 10, false)).isEqualTo(Direction.DOWN);
+        assertThat(ProgressJudge.judgeV2(null, new TopSet(40, 7), null, false)).isEqualTo(Direction.NEW);
+    }
 }

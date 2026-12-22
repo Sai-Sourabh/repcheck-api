@@ -25,6 +25,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class HistoryService {
 
+    /** Raise this when the progress rules change: past workouts are then recoloured on the next start. */
+    public static final int RULES_VERSION = 2;
+
     private final SessionSetRepository sets;
     private final ExerciseHistoryRepository histories;
 
@@ -43,8 +46,8 @@ public class HistoryService {
     }
 
     /**
-     * Rebuilds the chains for several exercises with three queries in total
-     * (read sets, delete old rows, batch insert), however many exercises there are.
+     * Rebuilds the chains for several exercises with four queries in total
+     * (lock, read sets, delete old rows, batch insert), however many exercises there are.
      * Returns the new rows.
      */
     @Transactional
@@ -52,6 +55,7 @@ public class HistoryService {
         if (exerciseIds.isEmpty()) {
             return List.of();
         }
+        histories.lockUser(userId.toString());
         // exercise and variant -> session -> sets, both in date order
         Map<Chain, Map<UUID, List<SetWithSession>>> byChain = new LinkedHashMap<>();
         for (SetWithSession set : sets.findForExercises(userId, exerciseIds)) {
@@ -77,6 +81,7 @@ public class HistoryService {
         Double previousMetric = null;
         double bestEver = 0;
         ProgressJudge.TopSet previousTop = null;
+        boolean previousToppedOut = false;
         Map<Long, Integer> repsAtWeight = new java.util.HashMap<>();
         for (Map.Entry<UUID, List<SetWithSession>> entry : bySession.entrySet()) {
             List<SetWithSession> sessionSets = entry.getValue();
@@ -86,12 +91,14 @@ public class HistoryService {
             double topWeight = 0;
             int totalReps = 0;
             int cleanReps = 0;
+            boolean toppedOut = true;
             for (SetWithSession set : sessionSets) {
                 // Volume counts every rep; progress below counts clean reps only.
                 volume += set.weightKg() * set.reps() * set.sides();
                 topWeight = Math.max(topWeight, set.weightKg());
                 totalReps += set.reps();
                 cleanReps += clean(set);
+                toppedOut &= clean(set) == 0 || clean(set) >= ProgressJudge.RANGE_TOP;
                 if (isBetter(set, best)) {
                     best = set;
                 }
@@ -107,7 +114,7 @@ public class HistoryService {
             if (currentTop != null && delta.direction() != OneRMCalculator.Direction.NEW) {
                 delta = new Delta(delta.pct(), previousTop == null
                         ? OneRMCalculator.Direction.NEW
-                        : ProgressJudge.judge(previousTop, currentTop, repsAtWeight));
+                        : ProgressJudge.judgeV2(previousTop, currentTop, repsAtWeight, previousToppedOut));
             }
 
             ExerciseHistory row = new ExerciseHistory();
@@ -128,6 +135,9 @@ public class HistoryService {
             row.setDeltaPct(delta.pct());
             row.setDeltaDirection(delta.direction().name());
             row.setPr(previousMetric != null && metric > bestEver);
+            row.setRulesVersion(RULES_VERSION);
+            row.setTopSetWeightKg(currentTop == null ? null : currentTop.weightKg());
+            row.setTopSetReps(currentTop == null ? null : currentTop.reps());
             rows.add(row);
 
             previousMetric = metric;
@@ -135,6 +145,7 @@ public class HistoryService {
             if (currentTop != null) {
                 repsAtWeight.put(ProgressJudge.grams(currentTop.weightKg()), currentTop.reps());
                 previousTop = currentTop;
+                previousToppedOut = toppedOut;
             }
         }
     }

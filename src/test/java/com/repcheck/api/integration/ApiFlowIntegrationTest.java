@@ -38,6 +38,12 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 class ApiFlowIntegrationTest {
 
     @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    @Autowired
+    private com.repcheck.api.job.RejudgeOnStart rejudge;
+
+    @Autowired
     private MockMvc mvc;
 
     @Autowired
@@ -329,6 +335,23 @@ class ApiFlowIntegrationTest {
         assertThat(oneSide.get("totalVolumeKg").asDouble()).isEqualTo(25 * 10 * 2 + 14 * 10);
         assertThat(block(oneSide, legExtension).get("unilateral").asBoolean()).isTrue();
         assertThat(block(oneSide, legExtension).get("deltaDirection").asText()).isEqualTo("NEW");
+
+        // --- rules v2: 12s on every set, then more weight; old rows are recoloured on start, sets stay as logged
+        String crunch = idByName(exercises, "Ab Crunch Machine");
+        send(post("/api/workouts"), workout(today.minusDays(5), "Abs 1", set(crunch, 50, 12), set(crunch, 50, 12)), 201);
+        JsonNode movedUp = send(post("/api/workouts"), workout(today.minusDays(3), "Abs 2", set(crunch, 52.5, 6)), 201);
+        assertThat(block(movedUp, crunch).get("deltaDirection").asText()).isEqualTo("SAME");
+        JsonNode topSets = send(get("/api/workouts/previous?exerciseIds=" + crunch), null, 200).get(0)
+                .get("variants").get(0).get("topSets");
+        assertThat(topSets.size()).isEqualTo(2);
+        assertThat(topSets.get(0).get("weightKg").asDouble()).isEqualTo(50.0);
+        assertThat(topSets.get(0).get("reps").asInt()).isEqualTo(12);
+        jdbc.update("update exercise_history set rules_version = 1, delta_direction = 'DOWN' where exercise_id = ?::uuid", crunch);
+        rejudge.run();
+        assertThat(block(send(get("/api/workouts/" + movedUp.get("id").asText()), null, 200), crunch)
+                .get("deltaDirection").asText()).isEqualTo("SAME");
+        assertThat(jdbc.queryForObject("select count(*) from exercise_history where exercise_id = ?::uuid", Integer.class, crunch)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("select count(*) from exercise_history where rules_version < 2", Integer.class)).isZero();
 
         // --- the Android app (origin https://localhost) passes CORS
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options("/api/sleep")

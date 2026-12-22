@@ -73,6 +73,17 @@ public class ExerciseHistory {
     @Column(name = "is_pr", nullable = false)
     private boolean pr;
 
+    /** The rules this row was judged with, see HistoryService.RULES_VERSION. */
+    @Column(name = "rules_version", nullable = false)
+    private int rulesVersion;
+
+    /** The judged top set: heaviest weight with clean reps. Null for bodyweight. */
+    @Column(name = "top_set_weight_kg")
+    private Double topSetWeightKg;
+
+    @Column(name = "top_set_reps")
+    private Integer topSetReps;
+
     /** Rows are per variant: one per exercise, grip and side mode in a session. */
     private String grip;
 
