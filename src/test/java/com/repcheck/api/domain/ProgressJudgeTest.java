@@ -105,4 +105,20 @@ class ProgressJudgeTest {
         assertThat(v2(40, 7, 35, 10, false)).isEqualTo(Direction.DOWN);
         assertThat(ProgressJudge.judgeV2(null, new TopSet(40, 7), null, false)).isEqualTo(Direction.NEW);
     }
+
+    private static Direction v3(double w0, int r0, double w1, int r1) {
+        return ProgressJudge.judgeV3(new TopSet(w0, r0), new TopSet(w1, r1), new HashMap<>(), false);
+    }
+
+    @Test
+    void v3LoweringOneStepFromUnderSixRepsIsAHoldAtWorst() {
+        assertThat(v3(20, 5, 17.5, 6)).isEqualTo(Direction.SAME);
+        assertThat(v3(10, 5, 8, 6)).isEqualTo(Direction.SAME);
+        assertThat(v3(50, 5, 47.5, 9)).isEqualTo(Direction.UP);
+        // More than one step, still under 6 reps, or not too heavy to begin with: judged as usual.
+        assertThat(v3(20, 5, 15, 6)).isEqualTo(Direction.DOWN);
+        assertThat(v3(20, 5, 17.5, 5)).isEqualTo(Direction.DOWN);
+        assertThat(v3(20, 8, 17.5, 8)).isEqualTo(Direction.DOWN);
+        assertThat(ProgressJudge.judgeV3(null, new TopSet(20, 5), null, false)).isEqualTo(Direction.NEW);
+    }
 }

@@ -26,7 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class HistoryService {
 
     /** Raise this when the progress rules change: past workouts are then recoloured on the next start. */
-    public static final int RULES_VERSION = 2;
+    public static final int RULES_VERSION = 3;
 
     private final SessionSetRepository sets;
     private final ExerciseHistoryRepository histories;
@@ -114,7 +114,7 @@ public class HistoryService {
             if (currentTop != null && delta.direction() != OneRMCalculator.Direction.NEW) {
                 delta = new Delta(delta.pct(), previousTop == null
                         ? OneRMCalculator.Direction.NEW
-                        : ProgressJudge.judgeV2(previousTop, currentTop, repsAtWeight, previousToppedOut));
+                        : ProgressJudge.judgeV3(previousTop, currentTop, repsAtWeight, previousToppedOut));
             }
 
             ExerciseHistory row = new ExerciseHistory();

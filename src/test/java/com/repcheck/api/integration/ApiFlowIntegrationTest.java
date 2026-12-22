@@ -351,7 +351,7 @@ class ApiFlowIntegrationTest {
         assertThat(block(send(get("/api/workouts/" + movedUp.get("id").asText()), null, 200), crunch)
                 .get("deltaDirection").asText()).isEqualTo("SAME");
         assertThat(jdbc.queryForObject("select count(*) from exercise_history where exercise_id = ?::uuid", Integer.class, crunch)).isEqualTo(2);
-        assertThat(jdbc.queryForObject("select count(*) from exercise_history where rules_version < 2", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from exercise_history where rules_version < 3", Integer.class)).isZero();
 
         // --- the Android app (origin https://localhost) passes CORS
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options("/api/sleep")

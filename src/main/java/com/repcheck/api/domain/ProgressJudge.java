@@ -121,6 +121,27 @@ public final class ProgressJudge {
         return pct > 0 ? Direction.UP : Direction.DOWN;
     }
 
+    /**
+     * V3 of {@link #judgeV2}: under 6 reps the app says drop one step and aim for 6, so doing that is a hold at
+     * worst, never a slip.
+     */
+    public static Direction judgeV3(TopSet previous, TopSet current, Map<Long, Integer> repsAtWeight,
+                                    boolean previousToppedOut) {
+        Direction direction = judgeV2(previous, current, repsAtWeight, previousToppedOut);
+        return direction == Direction.DOWN && loweredAsAdvised(previous, current) ? Direction.SAME : direction;
+    }
+
+    private static boolean loweredAsAdvised(TopSet previous, TopSet current) {
+        long drop = grams(previous.weightKg()) - grams(current.weightKg());
+        return previous.reps() < RANGE_BOTTOM && current.reps() >= RANGE_BOTTOM
+                && drop > 0 && drop <= grams(weightStep(previous.weightKg()));
+    }
+
+    /** The app's weight jump: 2.5 kg on most lifts, less on light dumbbells and cables. */
+    static double weightStep(double weightKg) {
+        return weightKg >= 20 ? 2.5 : weightKg >= 8 ? 2 : 1;
+    }
+
     static Direction byReps(int before, int now) {
         int diff = now - before;
         if (diff >= 1) {
