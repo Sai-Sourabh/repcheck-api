@@ -66,6 +66,16 @@ class ApiFlowIntegrationTest {
                 .get("token").asText()).isNotBlank();
         send(post("/api/auth/register"), Map.of("email", "nope", "password", "x", "displayName", ""), 400);
 
+        // --- gender: null (and present) for accounts that were never asked, set later or at sign-up, checked
+        assertThat(auth.get("user").has("gender")).isTrue();
+        assertThat(auth.get("user").get("gender").isNull()).isTrue();
+        assertThat(send(patch("/api/users/me"), Map.of("gender", "NON_BINARY"), 200).get("gender").asText()).isEqualTo("NON_BINARY");
+        assertThat(send(patch("/api/users/me"), Map.of("weeklyWorkoutGoal", 3), 200).get("gender").asText()).isEqualTo("NON_BINARY");
+        assertThat(send(get("/api/users/me"), null, 200).get("gender").asText()).isEqualTo("NON_BINARY");
+        send(patch("/api/users/me"), Map.of("gender", "nope"), 400);
+        assertThat(send(post("/api/auth/register"), Map.of("email", "f-" + email, "password", "password123",
+                "displayName", "IT Two", "gender", "FEMALE"), 201).get("user").get("gender").asText()).isEqualTo("FEMALE");
+
         // --- exercises
         JsonNode exercises = send(get("/api/exercises"), null, 200);
         assertThat(exercises.size()).isGreaterThanOrEqualTo(180);

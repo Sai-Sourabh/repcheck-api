@@ -38,6 +38,7 @@ public class UserService {
         user.setEmail(email);
         user.setPasswordHash(passwordEncoder.encode(request.password()));
         user.setDisplayName(request.displayName().trim());
+        user.setGender(request.gender());
         users.save(user);
         return new AuthResponse(jwtService.generate(user.getId(), user.getEmail()), toResponse(user));
     }
@@ -67,6 +68,9 @@ public class UserService {
         if (request.weeklyWorkoutGoal() != null) {
             user.setWeeklyWorkoutGoal(request.weeklyWorkoutGoal());
         }
+        if (request.gender() != null) {
+            user.setGender(request.gender());
+        }
         user.setUpdatedAt(Instant.now());
         return toResponse(user);
     }
@@ -77,6 +81,6 @@ public class UserService {
 
     private UserResponse toResponse(User user) {
         return new UserResponse(user.getId(), user.getEmail(), user.getDisplayName(), user.getBodyWeightKg(),
-                user.getWeeklyStepsGoal(), user.getWeeklyWorkoutGoal());
+                user.getWeeklyStepsGoal(), user.getWeeklyWorkoutGoal(), user.getGender());
     }
 }

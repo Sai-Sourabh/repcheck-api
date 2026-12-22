@@ -41,6 +41,9 @@ public class User {
     @Column(name = "weekly_workout_goal", nullable = false)
     private Integer weeklyWorkoutGoal = 3;
 
+    /** MALE, FEMALE or NON_BINARY. Null until the user has been asked. */
+    private String gender;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
