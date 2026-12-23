@@ -70,6 +70,13 @@ class ApiFlowIntegrationTest {
         send(post("/api/auth/login"), Map.of("email", email, "password", "wrong-password"), 401);
         assertThat(send(post("/api/auth/login"), Map.of("email", email, "password", "password123"), 200)
                 .get("token").asText()).isNotBlank();
+        // --- no email key on this server: sign-up works at once, and says a reset is not possible
+        assertThat(send(get("/api/auth/options"), null, 200).get("emailCodes").asBoolean()).isFalse();
+        JsonNode direct = send(post("/api/auth/signup"),
+                Map.of("email", "s-" + email, "password", "password123", "displayName", "No Code"), 202);
+        assertThat(direct.get("codeSent").asBoolean()).isFalse();
+        assertThat(direct.get("session").get("token").asText()).isNotBlank();
+        send(post("/api/auth/password/forgot"), Map.of("email", email), 501);
         send(post("/api/auth/register"), Map.of("email", "nope", "password", "x", "displayName", ""), 400);
 
         // --- gender: null (and present) for accounts that were never asked, set later or at sign-up, checked

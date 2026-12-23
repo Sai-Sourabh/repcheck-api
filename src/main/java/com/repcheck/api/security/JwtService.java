@@ -5,6 +5,7 @@ import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.Date;
 import java.util.Optional;
 import java.util.UUID;
@@ -62,12 +63,16 @@ public class JwtService {
         }
     }
 
+    /** Who a token belongs to and when it was handed out. */
+    public record Session(AuthUser user, Instant issuedAt) {
+    }
+
     /** Empty when the token is missing, malformed, tampered with or expired. */
-    public Optional<AuthUser> parse(String token) {
+    public Optional<Session> parse(String token) {
         try {
             Claims claims = Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
-            return Optional.of(new AuthUser(UUID.fromString(claims.getSubject()),
-                    claims.get("email", String.class)));
+            AuthUser user = new AuthUser(UUID.fromString(claims.getSubject()), claims.get("email", String.class));
+            return Optional.of(new Session(user, claims.getIssuedAt() == null ? null : claims.getIssuedAt().toInstant()));
         } catch (JwtException | IllegalArgumentException ex) {
             return Optional.empty();
         }

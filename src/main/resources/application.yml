@@ -39,6 +39,10 @@ app:
     # Set both on Render to turn on the admin page. Empty means admin login is off.
     username: ${ADMIN_USERNAME:}
     password: ${ADMIN_PASSWORD:}
+  mail:
+    # Set both on Render to confirm emails with a code and allow password resets. Empty means neither happens.
+    brevo-key: ${BREVO_API_KEY:}
+    from: ${MAIL_FROM:}
   # "Today" and week boundaries are evaluated in this zone.
   timezone: ${APP_TIMEZONE:Asia/Kolkata}
 

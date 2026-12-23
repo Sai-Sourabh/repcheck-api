@@ -18,9 +18,11 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     private static final String PREFIX = "Bearer ";
 
     private final JwtService jwtService;
+    private final SessionGuard sessions;
 
-    public JwtAuthFilter(JwtService jwtService) {
+    public JwtAuthFilter(JwtService jwtService, SessionGuard sessions) {
         this.jwtService = jwtService;
+        this.sessions = sessions;
     }
 
     @Override
@@ -28,9 +30,10 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                                     FilterChain chain) throws ServletException, IOException {
         String header = request.getHeader(HttpHeaders.AUTHORIZATION);
         if (header != null && header.startsWith(PREFIX)) {
-            jwtService.parse(header.substring(PREFIX.length())).ifPresent(user ->
+            jwtService.parse(header.substring(PREFIX.length()))
+                    .filter(s -> sessions.allows(s.user().id(), s.issuedAt())).ifPresent(s ->
                     SecurityContextHolder.getContext().setAuthentication(
-                            new UsernamePasswordAuthenticationToken(user, null, List.of())));
+                            new UsernamePasswordAuthenticationToken(s.user(), null, List.of())));
         }
         chain.doFilter(request, response);
     }

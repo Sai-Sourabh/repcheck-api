@@ -38,6 +38,7 @@ All settings have local defaults and are overridden by environment variables.
 | `DATABASE_URL` | `jdbc:postgresql://localhost:5432/repcheck` | JDBC URL |
 | `DATABASE_USERNAME` / `DATABASE_PASSWORD` | `repcheck` | |
 | `JWT_SECRET` | dev value | **Set this in production.** 32+ characters |
+| `BREVO_API_KEY`, `MAIL_FROM` | empty | Set both to confirm emails with a code and allow password resets. `MAIL_FROM` is a sender verified in Brevo |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:5173` | Comma separated. Add the Vercel URL here |
 | `APP_TIMEZONE` | `Asia/Kolkata` | Defines "today" and week boundaries |
 | `PORT` | `8080` | |

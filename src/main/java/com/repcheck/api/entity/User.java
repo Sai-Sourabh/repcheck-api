@@ -44,6 +44,14 @@ public class User {
     /** MALE, FEMALE or NON_BINARY. Null until the user has been asked. */
     private String gender;
 
+    /** When a code sent to the email was entered. Null for accounts from before codes existed. */
+    @Column(name = "email_verified_at")
+    private Instant emailVerifiedAt;
+
+    /** Sign-ins from before this no longer work. Set by a password reset. */
+    @Column(name = "sessions_valid_from")
+    private Instant sessionsValidFrom;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
