@@ -55,4 +55,7 @@ same "keys and rules" "$rules"
 indexes="select string_agg(indexdef, ';' order by indexname) from pg_indexes where schemaname='public'"
 same "indexes" "$indexes"
 expect_fail 'already has tables' bash $move copy
+[[ $(bash $move check) == *"Both databases are the same"* ]] || { echo "check should say they are the same"; exit 1; }
+sql OLD_DB_URL -c "update users set display_name = 'changed' where email = 'u1@example.test'"
+[[ $(bash $move check) == *"differ now: users "* ]] || { echo "check should name the changed table"; exit 1; }
 echo "All good."

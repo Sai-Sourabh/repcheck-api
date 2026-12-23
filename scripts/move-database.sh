@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copies RepCheck's tables from OLD_DB_URL to NEW_DB_URL (Supabase's "Session pooler" addresses).
-#   check   says where both databases are and whether the new one is empty. Changes nothing.
+#   check   says where both databases are and whether the new one is empty or still the same. Changes nothing.
 #   copy    copies everything, then compares every table. Only ever reads the old database, and refuses a new
 #           one that already has tables. Stop the server first, so nobody saves a workout halfway.
 # The log is public, so it never shows what is in a row, nor how many there are.
@@ -51,6 +51,14 @@ where "Old database"
 open NEW_DB_URL
 where "New database"
 [[ $OLD_DB_URL != "$NEW_DB_URL" ]] || fail "Both addresses are the same database"
+if [[ $mode == check && $(tables | wc -l) -gt 0 ]]; then
+  fingerprint > "$work/new"
+  use OLD_DB_URL
+  fingerprint > "$work/old"
+  if cmp -s "$work/old" "$work/new"; then echo "Already copied. Both databases are the same."; exit 0; fi
+  echo "Already copied, but these tables differ now: $(comm -3 <(sort "$work/old") <(sort "$work/new") | tr -d '\t' | cut -d'|' -f1 | sort -u | tr '\n' ' ')"
+  exit 0
+fi
 [[ $(tables | wc -l) -eq 0 ]] || fail "The new database already has tables, so nothing was copied"
 if [[ $mode == check ]]; then echo "Ready to copy."; exit 0; fi
 
