@@ -11,6 +11,7 @@ import com.repcheck.api.repository.StreakRepository;
 import com.repcheck.api.repository.WorkoutSessionRepository;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -49,11 +50,13 @@ public class StreakService {
     public StreaksResponse get(UUID userId) {
         User user = userService.require(userId);
         LocalDate thisWeek = Weeks.startOf(LocalDate.now(clock));
-        return new StreaksResponse(evaluate(user, Streak.WORKOUT, thisWeek), evaluate(user, Streak.STEPS, thisWeek));
+        List<Streak> saved = streaks.findByUserId(userId);
+        return new StreaksResponse(evaluate(user, saved, Streak.WORKOUT, thisWeek),
+                evaluate(user, saved, Streak.STEPS, thisWeek));
     }
 
-    private StreakResponse evaluate(User user, String type, LocalDate thisWeek) {
-        Streak streak = streaks.findByUserIdAndStreakType(user.getId(), type)
+    private StreakResponse evaluate(User user, List<Streak> saved, String type, LocalDate thisWeek) {
+        Streak streak = saved.stream().filter(s -> type.equals(s.getStreakType())).findFirst()
                 .orElseGet(() -> create(user, type, thisWeek));
         int goal = goal(user, type);
 

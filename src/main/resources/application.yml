@@ -6,9 +6,10 @@ spring:
     username: ${DATABASE_USERNAME:repcheck}
     password: ${DATABASE_PASSWORD:repcheck}
     hikari:
-      # Free tiers allow few connections; keep one warm so requests don't wait to connect.
-      maximum-pool-size: ${DB_POOL_SIZE:5}
-      minimum-idle: 1
+      # Supabase's free pooler gives out 15, and two servers overlap during a deploy. Opening the app uses four at
+      # once, so four stay warm: a new connection costs several trips to the database.
+      maximum-pool-size: ${DB_POOL_SIZE:8}
+      minimum-idle: 4
       data-source-properties:
         # Sends a batch of inserts as one multi-row INSERT: one network trip instead of one per row.
         reWriteBatchedInserts: true
