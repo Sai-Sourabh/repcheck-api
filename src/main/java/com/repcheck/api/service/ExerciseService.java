@@ -23,16 +23,18 @@ public class ExerciseService {
     private static final Set<String> CATEGORIES = Set.of("PUSH", "PULL", "LEGS", "CORE");
 
     private final ExerciseRepository exercises;
+    private final ExerciseCatalog catalog;
 
-    public ExerciseService(ExerciseRepository exercises) {
+    public ExerciseService(ExerciseRepository exercises, ExerciseCatalog catalog) {
         this.exercises = exercises;
+        this.catalog = catalog;
     }
 
     @Transactional(readOnly = true)
     public List<ExerciseResponse> list(UUID userId, String muscleGroup, String query) {
         String muscle = muscleGroup == null || muscleGroup.isBlank() ? null : muscleGroup.trim().toUpperCase(Locale.ROOT);
         String q = query == null || query.isBlank() ? null : query.trim().toLowerCase(Locale.ROOT);
-        return exercises.findVisibleTo(userId).stream()
+        return catalog.visibleTo(userId).stream()
                 .filter(e -> muscle == null || e.getMuscleGroup().equals(muscle))
                 .filter(e -> q == null || e.getName().toLowerCase(Locale.ROOT).contains(q))
                 .map(ExerciseService::toResponse)
@@ -78,7 +80,7 @@ public class ExerciseService {
     @Transactional(readOnly = true)
     public Map<UUID, Exercise> requireVisible(UUID userId, Collection<UUID> ids) {
         Map<UUID, Exercise> byId = new HashMap<>();
-        for (Exercise exercise : exercises.findAllById(ids)) {
+        for (Exercise exercise : catalog.byId(ids).values()) {
             if (!exercise.isCustom() || userId.equals(exercise.getCreatedBy())) {
                 byId.put(exercise.getId(), exercise);
             }

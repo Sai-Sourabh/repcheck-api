@@ -470,6 +470,29 @@ class ApiFlowIntegrationTest {
         mvc.perform(auth(delete("/api/exercises/" + custom.get("id").asText()))).andExpect(status().isNoContent());
         send(delete("/api/exercises/" + bench), null, 404);
 
+        // --- home: the same answers as one by one, and only the parts asked for
+        Map<String, String> parts = new LinkedHashMap<>();
+        parts.put("me", "/api/users/me");
+        parts.put("templates", "/api/templates");
+        parts.put("recent", "/api/workouts?page=0&size=60");
+        parts.put("lifts", "/api/analytics/lifts");
+        parts.put("streaks", "/api/streaks");
+        parts.put("heatmap", "/api/analytics/heatmap?days=371");
+        parts.put("sync", "/api/sync/status");
+        parts.put("exercises", "/api/exercises");
+        parts.put("steps", "/api/cardio/steps");
+        parts.put("sleep", "/api/sleep?days=60");
+        parts.put("previous", "/api/workouts/previous?exerciseIds=" + bench + "," + squat);
+        JsonNode home = send(get("/api/home?parts=" + String.join(",", parts.keySet())
+                + "&exerciseIds=" + bench + "," + squat), null, 200);
+        assertThat(home.size()).isEqualTo(parts.size());
+        for (Map.Entry<String, String> part : parts.entrySet()) {
+            assertThat(home.get(part.getKey())).as(part.getKey()).isEqualTo(send(get(part.getValue()), null, 200));
+        }
+        assertThat(home.get("recent").get("items").get(0).get("setCount").asInt()).isPositive();
+        assertThat(send(get("/api/home?parts=me,lifts"), null, 200).size()).isEqualTo(2);
+        mvc.perform(get("/api/home?parts=me")).andExpect(status().isUnauthorized());
+
         // --- demo: anyone can say they opened it; the name shows up for the admin
         mvc.perform(post("/api/demo/visits").contentType(MediaType.APPLICATION_JSON)
                 .content(json.writeValueAsString(Map.of("name", "  Priya  ")))).andExpect(status().isNoContent());
@@ -495,6 +518,11 @@ class ApiFlowIntegrationTest {
         assertThat(stats.get("recentUsers").get(0).has("email")).isTrue();
         assertThat(stats.get("demoVisits").asLong()).isEqualTo(1);
         assertThat(stats.get("recentDemoVisits").get(0).get("name").asText()).isEqualTo("Priya");
+        send(get("/api/admin/load"), null, 401);
+        JsonNode load = json.readTree(mvc.perform(get("/api/admin/load").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(load.get("cpuMs").asLong()).isPositive();
+        assertThat(load.get("databaseMs").asDouble()).isPositive();
     }
 
     // ------------------------------------------------------------- helpers

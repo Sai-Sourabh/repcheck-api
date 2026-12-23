@@ -3,7 +3,9 @@ package com.repcheck.api.controller;
 import com.repcheck.api.dto.AdminDtos.AdminLoginRequest;
 import com.repcheck.api.dto.AdminDtos.AdminLoginResponse;
 import com.repcheck.api.dto.AdminDtos.AdminStatsResponse;
+import com.repcheck.api.dto.AdminDtos.ServerLoadResponse;
 import com.repcheck.api.service.AdminService;
+import com.repcheck.api.service.ServerLoadService;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpHeaders;
@@ -20,9 +22,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminController {
 
     private final AdminService admin;
+    private final ServerLoadService load;
 
-    public AdminController(AdminService admin) {
+    public AdminController(AdminService admin, ServerLoadService load) {
         this.admin = admin;
+        this.load = load;
     }
 
     @PostMapping("/login")
@@ -34,5 +38,11 @@ public class AdminController {
     public AdminStatsResponse stats(@RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
         admin.requireAdmin(authorization);
         return admin.stats();
+    }
+
+    @GetMapping("/load")
+    public ServerLoadResponse load(@RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
+        admin.requireAdmin(authorization);
+        return load.now();
     }
 }

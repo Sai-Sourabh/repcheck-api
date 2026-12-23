@@ -33,4 +33,11 @@ public final class AdminDtos {
 
     public record DemoVisit(String name, Instant visitedAt) {
     }
+
+    /**
+     * How hard the server is working. Ask twice: the difference between the two answers is what happened in between.
+     * cpuLimit is the share of a core it may use, and null (like throttledMs) when the host doesn't say.
+     */
+    public record ServerLoadResponse(long atMs, long cpuMs, Double cpuLimit, Long throttledMs, double databaseMs) {
+    }
 }

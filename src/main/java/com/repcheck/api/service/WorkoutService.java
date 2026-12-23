@@ -19,7 +19,7 @@ import com.repcheck.api.entity.SessionSet;
 import com.repcheck.api.entity.WorkoutSession;
 import com.repcheck.api.exception.ApiException;
 import com.repcheck.api.repository.ExerciseHistoryRepository;
-import com.repcheck.api.repository.ExerciseRepository;
+import com.repcheck.api.repository.SessionExerciseCount;
 import com.repcheck.api.repository.SessionSetRepository;
 import com.repcheck.api.repository.WorkoutSessionRepository;
 import com.repcheck.api.repository.WorkoutTemplateRepository;
@@ -48,7 +48,7 @@ public class WorkoutService {
     private final WorkoutSessionRepository sessions;
     private final SessionSetRepository sets;
     private final ExerciseHistoryRepository histories;
-    private final ExerciseRepository exercises;
+    private final ExerciseCatalog exercises;
     private final WorkoutTemplateRepository templates;
     private final ExerciseService exerciseService;
     private final HistoryService historyService;
@@ -56,7 +56,7 @@ public class WorkoutService {
     private final Clock clock;
 
     public WorkoutService(WorkoutSessionRepository sessions, SessionSetRepository sets,
-                          ExerciseHistoryRepository histories, ExerciseRepository exercises,
+                          ExerciseHistoryRepository histories, ExerciseCatalog exercises,
                           WorkoutTemplateRepository templates, ExerciseService exerciseService,
                           HistoryService historyService, AnalyticsService analyticsService, Clock clock) {
         this.sessions = sessions;
@@ -215,16 +215,18 @@ public class WorkoutService {
         Map<UUID, Set<UUID>> exerciseIds = new HashMap<>();
         Map<UUID, Map<String, Integer>> muscleSets = new HashMap<>();
         if (!ids.isEmpty()) {
-            List<SessionSet> logged = sets.findBySessionIdIn(ids);
-            Map<UUID, String> muscles = new HashMap<>();
-            exercises.findAllById(logged.stream().map(SessionSet::getExerciseId).distinct().toList())
-                    .forEach(e -> muscles.put(e.getId(), e.getMuscleGroup()));
-            for (SessionSet set : logged) {
-                setCounts.merge(set.getSessionId(), 1, Integer::sum);
-                exerciseIds.computeIfAbsent(set.getSessionId(), k -> new LinkedHashSet<>()).add(set.getExerciseId());
-                String muscle = muscles.get(set.getExerciseId());
-                if (muscle != null) {
-                    muscleSets.computeIfAbsent(set.getSessionId(), k -> new TreeMap<>()).merge(muscle, 1, Integer::sum);
+            // Counted by the database: 60 workouts are about 300 rows this way, and over 1,000 sets otherwise.
+            List<SessionExerciseCount> logged = sets.countBySession(ids);
+            Map<UUID, Exercise> exerciseById = exercises.byId(
+                    logged.stream().map(SessionExerciseCount::exerciseId).distinct().toList());
+            for (SessionExerciseCount row : logged) {
+                int count = Math.toIntExact(row.sets());
+                setCounts.merge(row.sessionId(), count, Integer::sum);
+                exerciseIds.computeIfAbsent(row.sessionId(), k -> new LinkedHashSet<>()).add(row.exerciseId());
+                Exercise exercise = exerciseById.get(row.exerciseId());
+                if (exercise != null) {
+                    muscleSets.computeIfAbsent(row.sessionId(), k -> new TreeMap<>())
+                            .merge(exercise.getMuscleGroup(), count, Integer::sum);
                 }
             }
         }
@@ -316,9 +318,7 @@ public class WorkoutService {
     }
 
     private Map<UUID, Exercise> loadExercises(Collection<UUID> ids) {
-        Map<UUID, Exercise> byId = new HashMap<>();
-        exercises.findAllById(ids).forEach(e -> byId.put(e.getId(), e));
-        return byId;
+        return exercises.byId(ids);
     }
 
     private static SetResponse toSetResponse(SessionSet set) {

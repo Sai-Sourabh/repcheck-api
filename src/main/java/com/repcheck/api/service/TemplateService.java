@@ -14,10 +14,8 @@ import com.repcheck.api.entity.TemplateDay;
 import com.repcheck.api.entity.TemplateDay.TemplateExercise;
 import com.repcheck.api.entity.WorkoutTemplate;
 import com.repcheck.api.exception.ApiException;
-import com.repcheck.api.repository.ExerciseRepository;
 import com.repcheck.api.repository.WorkoutTemplateRepository;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -36,11 +34,11 @@ public class TemplateService {
     };
 
     private final WorkoutTemplateRepository templates;
-    private final ExerciseRepository exercises;
+    private final ExerciseCatalog exercises;
     private final ExerciseService exerciseService;
     private final ObjectMapper objectMapper;
 
-    public TemplateService(WorkoutTemplateRepository templates, ExerciseRepository exercises,
+    public TemplateService(WorkoutTemplateRepository templates, ExerciseCatalog exercises,
                            ExerciseService exerciseService, ObjectMapper objectMapper) {
         this.templates = templates;
         this.exercises = exercises;
@@ -145,9 +143,7 @@ public class TemplateService {
                 day.exercises().forEach(e -> ids.add(e.exerciseId()));
             }
         }
-        Map<UUID, Exercise> byId = new HashMap<>();
-        exercises.findAllById(ids).forEach(e -> byId.put(e.getId(), e));
-        return byId;
+        return exercises.byId(ids);
     }
 
     private TemplateResponse toResponse(WorkoutTemplate template, Map<UUID, Exercise> names) {

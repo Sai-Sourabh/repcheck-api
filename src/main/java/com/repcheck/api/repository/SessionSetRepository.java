@@ -16,6 +16,10 @@ public interface SessionSetRepository extends JpaRepository<SessionSet, UUID> {
 
     List<SessionSet> findBySessionIdIn(Collection<UUID> sessionIds);
 
+    @Query("select new com.repcheck.api.repository.SessionExerciseCount(s.sessionId, s.exerciseId, count(s)) "
+            + "from SessionSet s where s.sessionId in :sessionIds group by s.sessionId, s.exerciseId")
+    List<SessionExerciseCount> countBySession(@Param("sessionIds") Collection<UUID> sessionIds);
+
     @Modifying
     @Query("delete from SessionSet s where s.sessionId = :sessionId")
     void deleteBySessionId(@Param("sessionId") UUID sessionId);

@@ -9,6 +9,10 @@ import org.springframework.data.repository.query.Param;
 
 public interface ExerciseRepository extends JpaRepository<Exercise, UUID> {
 
+    List<Exercise> findByCustomFalseOrderByName();
+
+    boolean existsByCustomTrueAndCreatedBy(UUID createdBy);
+
     /** Built-in exercises plus the user's own custom ones. */
     @Query("select e from Exercise e where e.custom = false or e.createdBy = :userId order by e.name")
     List<Exercise> findVisibleTo(@Param("userId") UUID userId);

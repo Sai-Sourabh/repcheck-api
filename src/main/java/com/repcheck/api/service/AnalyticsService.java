@@ -28,7 +28,6 @@ import com.repcheck.api.entity.MuscleWeeklyVolume;
 import com.repcheck.api.repository.DailyLoadRepository;
 import com.repcheck.api.repository.DailyVolume;
 import com.repcheck.api.repository.ExerciseHistoryRepository;
-import com.repcheck.api.repository.ExerciseRepository;
 import com.repcheck.api.repository.MuscleWeeklyVolumeRepository;
 import com.repcheck.api.repository.SessionSetRepository;
 import com.repcheck.api.repository.SetWithExercise;
@@ -63,13 +62,13 @@ public class AnalyticsService {
     private final WorkoutSessionRepository sessions;
     private final SessionSetRepository sets;
     private final ExerciseHistoryRepository histories;
-    private final ExerciseRepository exercises;
+    private final ExerciseCatalog exercises;
     private final DailyLoadRepository dailyLoads;
     private final MuscleWeeklyVolumeRepository weeklyVolumes;
     private final Clock clock;
 
     public AnalyticsService(WorkoutSessionRepository sessions, SessionSetRepository sets,
-                            ExerciseHistoryRepository histories, ExerciseRepository exercises,
+                            ExerciseHistoryRepository histories, ExerciseCatalog exercises,
                             DailyLoadRepository dailyLoads, MuscleWeeklyVolumeRepository weeklyVolumes,
                             Clock clock) {
         this.sessions = sessions;
@@ -447,9 +446,7 @@ public class AnalyticsService {
     }
 
     private Map<UUID, Exercise> loadExercises(Set<UUID> ids) {
-        Map<UUID, Exercise> byId = new HashMap<>();
-        exercises.findAllById(ids).forEach(e -> byId.put(e.getId(), e));
-        return byId;
+        return exercises.byId(ids);
     }
 
     private static List<String> splitMuscles(String csv) {
