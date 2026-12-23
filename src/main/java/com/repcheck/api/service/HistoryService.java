@@ -4,7 +4,6 @@ import com.repcheck.api.domain.FormCheck;
 import com.repcheck.api.domain.OneRMCalculator;
 import com.repcheck.api.domain.ProgressJudge;
 import com.repcheck.api.domain.SetVariant;
-import com.repcheck.api.domain.OneRMCalculator.Delta;
 import com.repcheck.api.entity.ExerciseHistory;
 import com.repcheck.api.repository.ExerciseHistoryRepository;
 import com.repcheck.api.repository.SessionSetRepository;
@@ -20,13 +19,14 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Maintains exercise_history: one pre-computed row per exercise and variant (grip, one side at a time)
- * per session, holding the best estimated 1RM and its change against the last session with that variant.
+ * per session, holding the best estimated 1RM, its change against the last session with that variant and
+ * the colour the lift's recent sessions give it (see {@link ProgressJudge#judgeV4}).
  */
 @Service
 public class HistoryService {
 
     /** Raise this when the progress rules change: past workouts are then recoloured on the next start. */
-    public static final int RULES_VERSION = 3;
+    public static final int RULES_VERSION = 4;
 
     private final SessionSetRepository sets;
     private final ExerciseHistoryRepository histories;
@@ -80,9 +80,9 @@ public class HistoryService {
                               List<ExerciseHistory> rows) {
         Double previousMetric = null;
         double bestEver = 0;
-        ProgressJudge.TopSet previousTop = null;
-        boolean previousToppedOut = false;
-        Map<Long, Integer> repsAtWeight = new java.util.HashMap<>();
+        List<ProgressJudge.Verdict> verdicts = ProgressJudge.judgeV4(bySession.values().stream()
+                .map(HistoryService::toJudged).toList());
+        int index = 0;
         for (Map.Entry<UUID, List<SetWithSession>> entry : bySession.entrySet()) {
             List<SetWithSession> sessionSets = entry.getValue();
             SetWithSession best = sessionSets.get(0);
@@ -91,14 +91,12 @@ public class HistoryService {
             double topWeight = 0;
             int totalReps = 0;
             int cleanReps = 0;
-            boolean toppedOut = true;
             for (SetWithSession set : sessionSets) {
                 // Volume counts every rep; progress below counts clean reps only.
                 volume += set.weightKg() * set.reps() * set.sides();
                 topWeight = Math.max(topWeight, set.weightKg());
                 totalReps += set.reps();
                 cleanReps += clean(set);
-                toppedOut &= clean(set) == 0 || clean(set) >= ProgressJudge.RANGE_TOP;
                 if (isBetter(set, best)) {
                     best = set;
                 }
@@ -108,14 +106,8 @@ public class HistoryService {
             }
             // Bodyweight sets have no load, so progress is clean reps times seconds held.
             double metric = best.estimatedOneRm() > 0 ? best.estimatedOneRm() : bodyweightScore(best);
-            Delta delta = OneRMCalculator.delta(previousMetric, metric);
-            // Weighted lifts: the colour comes from the top set, like for like (see ProgressJudge).
             ProgressJudge.TopSet currentTop = top != null && kg(top) > 0 ? new ProgressJudge.TopSet(kg(top), clean(top)) : null;
-            if (currentTop != null && delta.direction() != OneRMCalculator.Direction.NEW) {
-                delta = new Delta(delta.pct(), previousTop == null
-                        ? OneRMCalculator.Direction.NEW
-                        : ProgressJudge.judgeV3(previousTop, currentTop, repsAtWeight, previousToppedOut));
-            }
+            ProgressJudge.Verdict verdict = verdicts.get(index++);
 
             ExerciseHistory row = new ExerciseHistory();
             row.setUserId(userId);
@@ -132,8 +124,9 @@ public class HistoryService {
             row.setTotalReps(totalReps);
             row.setCleanReps(cleanReps);
             row.setTopWeightKg(topWeight);
-            row.setDeltaPct(delta.pct());
-            row.setDeltaDirection(delta.direction().name());
+            row.setDeltaPct(OneRMCalculator.delta(previousMetric, metric).pct());
+            row.setDeltaDirection(verdict.direction().name());
+            row.setSessionsSinceBest(verdict.sessionsSinceBest());
             row.setPr(previousMetric != null && metric > bestEver);
             row.setRulesVersion(RULES_VERSION);
             row.setTopSetWeightKg(currentTop == null ? null : currentTop.weightKg());
@@ -142,12 +135,13 @@ public class HistoryService {
 
             previousMetric = metric;
             bestEver = Math.max(bestEver, metric);
-            if (currentTop != null) {
-                repsAtWeight.put(ProgressJudge.grams(currentTop.weightKg()), currentTop.reps());
-                previousTop = currentTop;
-                previousToppedOut = toppedOut;
-            }
         }
+    }
+
+    private static ProgressJudge.Session toJudged(List<SetWithSession> sessionSets) {
+        return new ProgressJudge.Session(sessionSets.get(0).sessionDate(), sessionSets.stream()
+                .map(s -> new ProgressJudge.CleanSet(kg(s), clean(s), s.holdSeconds() == null ? 0 : s.holdSeconds()))
+                .toList());
     }
 
     private static boolean isBetter(SetWithSession candidate, SetWithSession best) {

@@ -121,10 +121,12 @@ class ApiFlowIntegrationTest {
         JsonNode old = send(post("/api/workouts"), workout(today.minusDays(20), "Old",
                 set(bench, 100, 5)), 201);
         JsonNode secondAgain = send(get("/api/workouts/" + second.get("id").asText()), null, 200);
-        assertThat(block(secondAgain, bench).get("deltaDirection").asText()).isEqualTo("UP");
+        // 100 kg x 5 came first, so neither lighter session is a best any more, and nothing is red after one heavy day.
+        assertThat(block(secondAgain, bench).get("deltaDirection").asText()).isEqualTo("SAME");
+        assertThat(block(secondAgain, bench).get("sessionsSinceBest").asInt()).isEqualTo(2);
         assertThat(block(secondAgain, bench).get("pr").asBoolean()).isFalse();
         JsonNode firstAgain = send(get("/api/workouts/" + first.get("id").asText()), null, 200);
-        assertThat(block(firstAgain, bench).get("deltaDirection").asText()).isEqualTo("DOWN");
+        assertThat(block(firstAgain, bench).get("deltaDirection").asText()).isEqualTo("SAME");
 
         send(post("/api/workouts"), workout(today.plusDays(1), "Future", set(bench, 50, 5)), 400);
         send(post("/api/workouts"), Map.of("sets", List.of()), 400);
@@ -133,7 +135,7 @@ class ApiFlowIntegrationTest {
         assertThat(page.get("total").asInt()).isEqualTo(3);
         assertThat(page.get("items").size()).isEqualTo(2);
         assertThat(page.get("items").get(0).get("name").asText()).isEqualTo("Push B");
-        assertThat(page.get("items").get(0).get("upCount").asInt()).isEqualTo(1);
+        assertThat(page.get("items").get(0).get("upCount").asInt()).isZero();
 
         JsonNode previous = send(get("/api/workouts/previous?exerciseIds=" + bench + "," + squat), null, 200);
         assertThat(previous.size()).isEqualTo(2);
@@ -143,7 +145,8 @@ class ApiFlowIntegrationTest {
         JsonNode lifts = send(get("/api/analytics/lifts"), null, 200);
         assertThat(lifts.size()).isEqualTo(2);
         assertThat(lifts.get(0).get("exerciseName").asText()).isEqualTo("Barbell Bench Press");
-        assertThat(lifts.get(0).get("deltaDirection").asText()).isEqualTo("UP");
+        assertThat(lifts.get(0).get("deltaDirection").asText()).isEqualTo("SAME");
+        assertThat(lifts.get(0).get("sessionsSinceBest").asInt()).isEqualTo(2);
         assertThat(lifts.get(0).get("trend").size()).isEqualTo(3);
 
         assertThat(send(get("/api/analytics/exercises/" + bench + "/history"), null, 200).size()).isEqualTo(3);
@@ -300,11 +303,11 @@ class ApiFlowIntegrationTest {
         assertThat(gripBlock(pullOne, "BAR_WIDE").get("deltaDirection").asText()).isEqualTo("NEW");
         assertThat(gripBlock(pullOne, "BAR_WIDE").get("sets").size()).isEqualTo(2);
         assertThat(gripBlock(pullOne, "MAG_CLOSE").get("deltaDirection").asText()).isEqualTo("NEW");
-        // Fewer reps with the bar, more with the MAG: one red, one green, though the MAG weight is higher than the bar's.
+        // Fewer reps with the bar, more with the MAG: one uncoloured (one bad day is not a slip), one green, though the MAG weight is higher than the bar's.
         JsonNode pullTwo = send(post("/api/workouts"), workout(today.minusDays(2), "Pull 2",
                 gripSet(pulldown, 55, 7, "BAR_WIDE"), gripSet(pulldown, 60, 9, "MAG_CLOSE"),
                 gripSet(pulldown, 60, 9, "MAG_CLOSE")), 201);
-        assertThat(gripBlock(pullTwo, "BAR_WIDE").get("deltaDirection").asText()).isEqualTo("DOWN");
+        assertThat(gripBlock(pullTwo, "BAR_WIDE").get("deltaDirection").asText()).isEqualTo("SAME");
         assertThat(gripBlock(pullTwo, "MAG_CLOSE").get("deltaDirection").asText()).isEqualTo("UP");
         assertThat(gripBlock(pullTwo, "MAG_CLOSE").get("pr").asBoolean()).isTrue();
         JsonNode pullPrevious = send(get("/api/workouts/previous?exerciseIds=" + pulldown), null, 200).get(0);
@@ -336,11 +339,11 @@ class ApiFlowIntegrationTest {
         assertThat(block(oneSide, legExtension).get("unilateral").asBoolean()).isTrue();
         assertThat(block(oneSide, legExtension).get("deltaDirection").asText()).isEqualTo("NEW");
 
-        // --- rules v2: 12s on every set, then more weight; old rows are recoloured on start, sets stay as logged
+        // --- 12s on every set, then more weight for 6 reps, is a new best; old rows are recoloured on start, sets stay as logged
         String crunch = idByName(exercises, "Ab Crunch Machine");
         send(post("/api/workouts"), workout(today.minusDays(5), "Abs 1", set(crunch, 50, 12), set(crunch, 50, 12)), 201);
         JsonNode movedUp = send(post("/api/workouts"), workout(today.minusDays(3), "Abs 2", set(crunch, 52.5, 6)), 201);
-        assertThat(block(movedUp, crunch).get("deltaDirection").asText()).isEqualTo("SAME");
+        assertThat(block(movedUp, crunch).get("deltaDirection").asText()).isEqualTo("UP");
         JsonNode topSets = send(get("/api/workouts/previous?exerciseIds=" + crunch), null, 200).get(0)
                 .get("variants").get(0).get("topSets");
         assertThat(topSets.size()).isEqualTo(2);
@@ -349,9 +352,9 @@ class ApiFlowIntegrationTest {
         jdbc.update("update exercise_history set rules_version = 1, delta_direction = 'DOWN' where exercise_id = ?::uuid", crunch);
         rejudge.run();
         assertThat(block(send(get("/api/workouts/" + movedUp.get("id").asText()), null, 200), crunch)
-                .get("deltaDirection").asText()).isEqualTo("SAME");
+                .get("deltaDirection").asText()).isEqualTo("UP");
         assertThat(jdbc.queryForObject("select count(*) from exercise_history where exercise_id = ?::uuid", Integer.class, crunch)).isEqualTo(2);
-        assertThat(jdbc.queryForObject("select count(*) from exercise_history where rules_version < 3", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from exercise_history where rules_version < 4", Integer.class)).isZero();
 
         // --- the Android app (origin https://localhost) passes CORS
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options("/api/sleep")

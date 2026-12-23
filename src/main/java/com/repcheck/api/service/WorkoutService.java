@@ -192,6 +192,7 @@ public class WorkoutService {
                     history == null ? 0 : history.getBestOneRm(),
                     history == null ? null : history.getDeltaPct(),
                     history == null ? "NEW" : history.getDeltaDirection(),
+                    history == null ? null : history.getSessionsSinceBest(),
                     history != null && history.isPr(),
                     history == null ? null : FormCheck.formPct(history.getTotalReps(), history.getCleanReps()),
                     key.variant().grip(), key.variant().unilateral(),

@@ -66,9 +66,13 @@ public class ExerciseHistory {
     @Column(name = "delta_pct")
     private Double deltaPct;
 
-    /** UP, DOWN, SAME or NEW. */
+    /** UP (new best), HOLD (none for longer than usual), DOWN (down twice in a row), SAME or NEW. */
     @Column(name = "delta_direction", nullable = false)
     private String deltaDirection;
+
+    /** 0 on a new best, null on the first log and just after a break. */
+    @Column(name = "sessions_since_best")
+    private Integer sessionsSinceBest;
 
     @Column(name = "is_pr", nullable = false)
     private boolean pr;

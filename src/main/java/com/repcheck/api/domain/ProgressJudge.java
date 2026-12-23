@@ -1,6 +1,12 @@
 package com.repcheck.api.domain;
 
 import com.repcheck.api.domain.OneRMCalculator.Direction;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -129,6 +135,170 @@ public final class ProgressJudge {
                                     boolean previousToppedOut) {
         Direction direction = judgeV2(previous, current, repsAtWeight, previousToppedOut);
         return direction == Direction.DOWN && loweredAsAdvised(previous, current) ? Direction.SAME : direction;
+    }
+
+    // ---- V4: a lift is coloured by its recent sessions, not by the last one alone
+
+    /** A best is the best of the last 6 months, so a long cut or an injury does not leave a lift yellow for good. */
+    public static final int BEST_WINDOW_DAYS = 182;
+    /** Longer than this without the lift is a break: counting starts again on the first session back. */
+    public static final int BREAK_DAYS = 28;
+    public static final int MIN_SESSIONS = 3;
+    /** Yellow comes at twice the usual wait between bests, never before 3 weeks or after 12. */
+    public static final double PACE_FACTOR = 2;
+    public static final int PACE_BESTS = 5;
+    public static final double MIN_LIMIT_DAYS = 21;
+    public static final double MAX_LIMIT_DAYS = 84;
+    /** Until a lift has 3 waits to learn its pace from. */
+    public static final double UNKNOWN_PACE_DAYS = 42;
+    /** More than this much off the bar is a choice (a lighter week, a restart), not a slip. */
+    public static final double LIGHTER_SHARE = 0.1;
+
+    /** A set's weight and clean reps; seconds held per rep, or 0 when none was logged. */
+    public record CleanSet(double weightKg, int reps, int holdSeconds) {
+    }
+
+    /** One session of a lift. */
+    public record Session(LocalDate date, List<CleanSet> sets) {
+    }
+
+    /** sessionsSinceBest is null on the first log and just after a break. */
+    public record Verdict(Direction direction, Integer sessionsSinceBest) {
+    }
+
+    /** A session as the V4 rules see it: heaviest weight with clean reps, the reps at it (most first), best estimated 1RM. */
+    private record Effort(LocalDate date, double weightKg, List<Integer> reps, double oneRm, boolean toppedOut) {
+
+        int topReps() {
+            return reps.get(0);
+        }
+
+        int most(int count) {
+            return reps.subList(0, count).stream().mapToInt(Integer::intValue).sum();
+        }
+
+        static Effort of(Session session) {
+            boolean anyClean = session.sets().stream().anyMatch(s -> s.reps() > 0);
+            double weight = session.sets().stream().filter(s -> !anyClean || s.reps() > 0)
+                    .mapToDouble(CleanSet::weightKg).max().orElse(0);
+            // Bodyweight sets have no load, so a rep counts for as many seconds as it was held.
+            List<Integer> reps = session.sets().stream().filter(s -> s.weightKg() == weight)
+                    .map(s -> weight > 0 ? s.reps() : s.reps() * Math.max(1, s.holdSeconds()))
+                    .sorted(Comparator.reverseOrder()).toList();
+            double oneRm = session.sets().stream()
+                    .mapToDouble(s -> OneRMCalculator.estimate(s.weightKg(), s.reps())).max().orElse(0);
+            boolean toppedOut = anyClean && session.sets().stream().allMatch(s -> s.reps() == 0 || s.reps() >= RANGE_TOP);
+            return new Effort(session.date(), weight, reps, oneRm, toppedOut);
+        }
+    }
+
+    /**
+     * V4: judges every session of one lift done one way (oldest first).
+     * <ul>
+     *   <li>UP (green): a new best.</li>
+     *   <li>SAME (no colour): a normal day, also a slightly worse one.</li>
+     *   <li>HOLD (yellow): at least 3 sessions, and twice this lift's usual wait, without a new best.
+     *       Beginners get there in 3 weeks, experienced lifters in up to 12.</li>
+     *   <li>DOWN (red): clearly below the middle one of the three sessions before, twice in a row.</li>
+     * </ul>
+     */
+    public static List<Verdict> judgeV4(List<Session> sessions) {
+        List<Effort> efforts = sessions.stream().map(Effort::of).toList();
+        List<Verdict> verdicts = new ArrayList<>();
+        List<Long> waits = new ArrayList<>();
+        int best = 0;
+        int countFrom = 0;
+        int back = 0;
+        for (int i = 0; i < efforts.size(); i++) {
+            if (i == 0) {
+                verdicts.add(new Verdict(Direction.NEW, null));
+                continue;
+            }
+            Effort now = efforts.get(i);
+            if (days(efforts.get(i - 1), now) > BREAK_DAYS) {
+                countFrom = i;
+                back = i;
+            }
+            if (isBest(now, efforts.subList(0, i).stream().filter(e -> days(e, now) <= BEST_WINDOW_DAYS).toList())) {
+                if (countFrom == best) {
+                    waits.add(days(efforts.get(best), now));
+                }
+                best = i;
+                countFrom = i;
+                verdicts.add(new Verdict(Direction.UP, 0));
+                continue;
+            }
+            int since = i - countFrom;
+            Integer sinceBest = countFrom > best && since < MIN_SESSIONS ? null : Integer.valueOf(i - best);
+            Direction direction = Direction.SAME;
+            if (since >= 2 && i - 4 >= back && slippedTwice(efforts, i)) {
+                direction = Direction.DOWN;
+            } else if (since >= MIN_SESSIONS && days(efforts.get(countFrom), now) >= limitDays(waits)) {
+                direction = Direction.HOLD;
+            }
+            verdicts.add(new Verdict(direction, sinceBest));
+        }
+        return verdicts;
+    }
+
+    /** Days without a best before a lift turns yellow. waits: days between its bests so far. */
+    static double limitDays(List<Long> waits) {
+        if (waits.size() < 3) {
+            return UNKNOWN_PACE_DAYS;
+        }
+        double usual = waits.subList(Math.max(0, waits.size() - PACE_BESTS), waits.size()).stream()
+                .mapToLong(Long::longValue).average().orElse(0);
+        return Math.min(MAX_LIMIT_DAYS, Math.max(MIN_LIMIT_DAYS, PACE_FACTOR * usual));
+    }
+
+    /** Heavier than ever for 6+ reps, more reps at this weight, more over the same number of sets, or a record estimated 1RM. */
+    private static boolean isBest(Effort now, List<Effort> earlier) {
+        if (now.topReps() <= 0 || earlier.isEmpty()) {
+            return false;
+        }
+        if (now.topReps() >= RANGE_BOTTOM && earlier.stream().allMatch(e -> now.weightKg() > e.weightKg())) {
+            return true;
+        }
+        if (now.oneRm() > 0 && earlier.stream().allMatch(e -> now.oneRm() > e.oneRm())) {
+            return true;
+        }
+        List<Effort> atLeast = earlier.stream().filter(e -> e.weightKg() >= now.weightKg()).toList();
+        if (atLeast.isEmpty() || atLeast.stream().anyMatch(e -> e.topReps() > now.topReps())) {
+            return false;
+        }
+        if (atLeast.stream().allMatch(e -> now.topReps() > e.topReps())) {
+            return true;
+        }
+        int sets = now.reps().size();
+        return atLeast.stream().anyMatch(e -> e.reps().size() >= sets) && atLeast.stream().allMatch(e -> {
+            int count = Math.min(sets, e.reps().size());
+            int more = now.most(count) - e.most(count);
+            return e.reps().size() >= sets ? more > 0 : more >= 0;
+        });
+    }
+
+    private static boolean slippedTwice(List<Effort> efforts, int i) {
+        List<Effort> before = new ArrayList<>(efforts.subList(i - 4, i - 1));
+        before.sort(Comparator.comparingDouble(Effort::oneRm).thenComparingInt(Effort::topReps));
+        Effort usual = before.get(1);
+        return slipped(usual, efforts.get(i - 1)) && slipped(usual, efforts.get(i));
+    }
+
+    /** Clearly weaker than usual at about the same weight. Going heavier, or much lighter, is a choice and never a slip. */
+    private static boolean slipped(Effort usual, Effort now) {
+        if (now.weightKg() > usual.weightKg()
+                || usual.weightKg() - now.weightKg() > usual.weightKg() * LIGHTER_SHARE) {
+            return false;
+        }
+        if (usual.weightKg() == 0) {
+            return usual.topReps() - now.topReps() >= 2 && now.topReps() < usual.topReps() * (1 - LIGHTER_SHARE);
+        }
+        return judgeV3(new TopSet(usual.weightKg(), usual.topReps()), new TopSet(now.weightKg(), now.topReps()),
+                Collections.emptyMap(), usual.toppedOut()) == Direction.DOWN;
+    }
+
+    private static long days(Effort from, Effort to) {
+        return ChronoUnit.DAYS.between(from.date(), to.date());
     }
 
     private static boolean loweredAsAdvised(TopSet previous, TopSet current) {

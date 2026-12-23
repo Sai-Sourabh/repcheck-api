@@ -12,12 +12,12 @@ public final class AnalyticsDtos {
     /** Latest state of one lift: the "stock ticker" card. */
     public record LiftCard(UUID exerciseId, String exerciseName, String muscleGroup, LocalDate sessionDate,
                            double bestOneRm, double bestWeightKg, int bestReps, Double deltaPct,
-                           String deltaDirection, boolean pr, Double formPct, String formWarning,
+                           String deltaDirection, Integer sessionsSinceBest, boolean pr, Double formPct, String formWarning,
                            Double suggestedWeightKg, List<Double> trend, String grip, boolean unilateral) {
     }
 
     public record HistoryPoint(LocalDate sessionDate, double bestOneRm, double bestWeightKg, int bestReps,
-                               double totalVolumeKg, Double deltaPct, String deltaDirection, boolean pr,
+                               double totalVolumeKg, Double deltaPct, String deltaDirection, Integer sessionsSinceBest, boolean pr,
                                Double formPct, String grip, boolean unilateral) {
     }
 

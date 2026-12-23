@@ -50,8 +50,8 @@ public final class WorkoutDtos {
 
     /** One per exercise and variant: bar and MAG sets of the same lift are separate blocks with their own arrow. */
     public record ExerciseBlock(UUID exerciseId, String exerciseName, String muscleGroup, double bestOneRm,
-                                Double deltaPct, String deltaDirection, boolean pr, Double formPct,
-                                String grip, boolean unilateral, List<SetResponse> sets) {
+                                Double deltaPct, String deltaDirection, Integer sessionsSinceBest,
+                                boolean pr, Double formPct, String grip, boolean unilateral, List<SetResponse> sets) {
     }
 
     public record WorkoutDetail(UUID id, String name, LocalDate sessionDate, Integer durationMinutes,

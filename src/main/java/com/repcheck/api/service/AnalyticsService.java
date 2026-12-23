@@ -274,7 +274,8 @@ public class AnalyticsService {
                     .toList());
             cards.add(new LiftCard(exercise.getId(), exercise.getName(), exercise.getMuscleGroup(),
                     latest.getSessionDate(), latest.getBestOneRm(), latest.getBestWeightKg(),
-                    latest.getBestReps(), latest.getDeltaPct(), latest.getDeltaDirection(), latest.isPr(),
+                    latest.getBestReps(), latest.getDeltaPct(), latest.getDeltaDirection(),
+                    latest.getSessionsSinceBest(), latest.isPr(),
                     FormCheck.formPct(latest.getTotalReps(), latest.getCleanReps()),
                     warning == null ? null : warning.message(),
                     warning == null ? null : warning.suggestedWeightKg(),
@@ -289,7 +290,8 @@ public class AnalyticsService {
     public List<HistoryPoint> exerciseHistory(UUID userId, UUID exerciseId) {
         return histories.findByUserIdAndExerciseIdOrderBySessionDateAsc(userId, exerciseId).stream()
                 .map(h -> new HistoryPoint(h.getSessionDate(), h.getBestOneRm(), h.getBestWeightKg(),
-                        h.getBestReps(), h.getTotalVolumeKg(), h.getDeltaPct(), h.getDeltaDirection(), h.isPr(),
+                        h.getBestReps(), h.getTotalVolumeKg(), h.getDeltaPct(), h.getDeltaDirection(),
+                        h.getSessionsSinceBest(), h.isPr(),
                         FormCheck.formPct(h.getTotalReps(), h.getCleanReps()), h.getGrip(), h.isUnilateral()))
                 .toList();
     }
