@@ -22,7 +22,9 @@ use() {
   export PGHOST=${hostport%%:*} PGPORT=5432 PGDATABASE=${name%%\?*}
   [[ $hostport == *:* ]] && PGPORT=${hostport##*:}
   if [[ -n ${GITHUB_ACTIONS:-} && -n $PGPASSWORD ]]; then echo "::add-mask::$PGPASSWORD"; fi
-  [[ $PGPASSWORD != *YOUR-PASSWORD* ]] || fail "$1 still says [YOUR-PASSWORD]: put the real one there"
+  # Supabase writes [YOUR-PASSWORD] in some places and [YOUR-DATABASE-PASSWORD] in others.
+  [[ $PGPASSWORD != *"[YOUR-"* ]] || fail "$1 still has the [YOUR-...] placeholder: put the real password there"
+  [[ $PGPASSWORD != "["*"]" ]] || fail "$1 has square brackets around the password: take them out"
   [[ $PGHOST != db.*.supabase.co ]] || fail "$1 is the direct address, which GitHub can't reach: use Session pooler"
 }
 ask() { psql -XqAt -v ON_ERROR_STOP=1 -v VERBOSITY=terse -c "$1"; }

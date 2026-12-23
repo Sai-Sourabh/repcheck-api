@@ -32,7 +32,11 @@ SQL
 
 OLD_DB_URL=${OLD_DB_URL/p@ss/nope} expect_fail "Can't open the database in OLD_DB_URL" bash $move check
 NEW_DB_URL='postgresql://postgres.x:[YOUR-PASSWORD]@aws-1-ap-southeast-1.pooler.supabase.com:5432/postgres' \
-  expect_fail 'still says [YOUR-PASSWORD]' bash $move check
+  expect_fail 'placeholder' bash $move check
+NEW_DB_URL='postgresql://postgres.x:[YOUR-DATABASE-PASSWORD]@aws-1-ap-southeast-1.pooler.supabase.com:5432/postgres' \
+  expect_fail 'placeholder' bash $move check
+NEW_DB_URL='postgresql://postgres.x:[abc123]@aws-1-ap-southeast-1.pooler.supabase.com:5432/postgres' \
+  expect_fail 'square brackets' bash $move check
 NEW_DB_URL='postgresql://postgres:x@db.abc.supabase.co:5432/postgres' expect_fail 'use Session pooler' bash $move check
 NEW_DB_URL=$OLD_DB_URL expect_fail 'same database' bash $move check
 
