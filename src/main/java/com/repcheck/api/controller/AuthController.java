@@ -8,6 +8,8 @@ import com.repcheck.api.dto.AuthDtos.LoginRequest;
 import com.repcheck.api.dto.AuthDtos.RegisterRequest;
 import com.repcheck.api.dto.AuthDtos.ResetPasswordRequest;
 import com.repcheck.api.dto.AuthDtos.SignupResponse;
+import com.repcheck.api.exception.ApiException;
+import com.repcheck.api.security.LoginLimiter;
 import com.repcheck.api.security.SendLimiter;
 import com.repcheck.api.service.UserService;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
@@ -33,10 +35,12 @@ public class AuthController {
 
     private final UserService userService;
     private final SendLimiter limiter;
+    private final LoginLimiter logins;
 
-    public AuthController(UserService userService, SendLimiter limiter) {
+    public AuthController(UserService userService, SendLimiter limiter, LoginLimiter logins) {
         this.userService = userService;
         this.limiter = limiter;
+        this.logins = logins;
     }
 
     @GetMapping("/options")
@@ -68,7 +72,9 @@ public class AuthController {
 
     @PostMapping("/password/reset")
     public AuthResponse resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
-        return userService.resetPassword(request);
+        AuthResponse session = userService.resetPassword(request);
+        logins.passwordChanged(request.email());
+        return session;
     }
 
     /** Sign-up as it was before codes. Kept for phones that still run an older version of the app. */
@@ -79,7 +85,19 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public AuthResponse login(@Valid @RequestBody LoginRequest request) {
-        return userService.login(request);
+    public AuthResponse login(@Valid @RequestBody LoginRequest request,
+                              @RequestHeader(name = ADDRESS, required = false) String address) {
+        logins.begin(request.email(), address);
+        AuthResponse session;
+        try {
+            session = userService.login(request);
+        } catch (ApiException wrongPassword) {
+            throw wrongPassword;
+        } catch (RuntimeException broken) {
+            logins.takeBack(request.email(), address);
+            throw broken;
+        }
+        logins.succeeded(request.email(), address);
+        return session;
     }
 }

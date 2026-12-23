@@ -264,4 +264,26 @@ class EmailCodeIntegrationTest {
         assertThat(answers.subList(0, 20)).containsOnly(202);
         assertThat(answers.get(20)).isEqualTo(429);
     }
+
+    private MockHttpServletRequestBuilder loginFrom(String address) {
+        return post("/api/auth/login").header("CF-Connecting-IP", address);
+    }
+
+    @Test
+    void tooManyWrongPasswordsLockTheGuesserButNotTheOwner() throws Exception {
+        signUp("password123");
+        Map<String, String> wrong = Map.of("email", email, "password", "a-guess");
+        Map<String, String> right = Map.of("email", email, "password", "password123");
+        for (int i = 0; i < 10; i++) {
+            send(loginFrom("198.51.100.7"), wrong, 401);
+        }
+        assertThat(send(loginFrom("198.51.100.7"), right, 429).get("message").asText())
+                .contains("Too many wrong passwords").contains("reset your password");
+        send(loginFrom("203.0.113.5"), right, 200);
+
+        aMinuteLater();
+        send(post("/api/auth/password/forgot"), Map.of("email", email), 202);
+        send(post("/api/auth/password/reset"), Map.of("email", email, "code", inbox.code(), "password", "new-password"), 200);
+        send(loginFrom("198.51.100.7"), Map.of("email", email, "password", "new-password"), 200);
+    }
 }
