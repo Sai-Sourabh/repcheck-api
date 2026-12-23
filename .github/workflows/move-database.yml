@@ -1,0 +1,50 @@
+# Moves the database to another region. Only runs on these two branches, never on main:
+#   move-database      tries the copy on two throwaway databases, then checks the real addresses if they are set
+#   move-database-go   does the real copy
+# The addresses are the repository secrets OLD_DB_URL and NEW_DB_URL.
+name: Move database
+
+on:
+  push:
+    branches: [move-database, move-database-go]
+
+permissions:
+  contents: read
+
+jobs:
+  practice:
+    runs-on: ubuntu-latest
+    container: postgres:18
+    strategy:
+      matrix:
+        new: ["17", "18"]
+    services:
+      old:
+        image: postgres:17
+        env: { POSTGRES_PASSWORD: "p@ss:w/#rd" }
+        options: --health-cmd "pg_isready -U postgres" --health-interval 3s --health-retries 20
+      new:
+        image: postgres:${{ matrix.new }}
+        env: { POSTGRES_PASSWORD: "p@ss:w/#rd" }
+        options: --health-cmd "pg_isready -U postgres" --health-interval 3s --health-retries 20
+    env:
+      DB_SSLMODE: disable
+      OLD_DB_URL: "postgresql://postgres:p@ss:w/#rd@old:5432/postgres"
+      NEW_DB_URL: "postgresql://postgres:p@ss:w/#rd@new:5432/postgres"
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/move-database-test.sh
+
+  real:
+    needs: practice
+    runs-on: ubuntu-latest
+    container: postgres:18
+    env:
+      OLD_DB_URL: ${{ secrets.OLD_DB_URL }}
+      NEW_DB_URL: ${{ secrets.NEW_DB_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check, or copy
+        run: |
+          if [ -z "$OLD_DB_URL" ] || [ -z "$NEW_DB_URL" ]; then echo "::notice::The two secrets are not both set yet"; exit 0; fi
+          bash scripts/move-database.sh ${{ github.ref_name == 'move-database-go' && 'copy' || 'check' }}
