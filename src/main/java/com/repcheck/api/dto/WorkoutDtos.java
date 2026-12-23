@@ -11,6 +11,7 @@ import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 public final class WorkoutDtos {
@@ -59,9 +60,10 @@ public final class WorkoutDtos {
                                 List<ExerciseBlock> exercises) {
     }
 
+    /** setsByMuscle: how many sets went to each muscle group, so a week can be summed up without opening every workout. */
     public record WorkoutSummary(UUID id, String name, LocalDate sessionDate, Integer durationMinutes,
                                  double totalVolumeKg, int exerciseCount, int setCount,
-                                 int upCount, int downCount, int prCount) {
+                                 int upCount, int downCount, int prCount, Map<String, Integer> setsByMuscle) {
     }
 
     public record TopSetResponse(double weightKg, int reps) {

@@ -143,6 +143,12 @@ class ApiFlowIntegrationTest {
         assertThat(page.get("items").size()).isEqualTo(2);
         assertThat(page.get("items").get(0).get("name").asText()).isEqualTo("Push B");
         assertThat(page.get("items").get(0).get("upCount").asInt()).isZero();
+        int muscleSets = 0;
+        for (JsonNode n : page.get("items").get(0).get("setsByMuscle")) {
+            muscleSets += n.asInt();
+        }
+        assertThat(muscleSets).isPositive().isEqualTo(page.get("items").get(0).get("setCount").asInt());
+        assertThat(page.get("items").get(0).get("setsByMuscle").get("CHEST").asInt()).isPositive();
 
         JsonNode previous = send(get("/api/workouts/previous?exerciseIds=" + bench + "," + squat), null, 200);
         assertThat(previous.size()).isEqualTo(2);

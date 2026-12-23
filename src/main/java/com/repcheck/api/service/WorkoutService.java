@@ -35,6 +35,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -212,10 +213,19 @@ public class WorkoutService {
 
         Map<UUID, Integer> setCounts = new HashMap<>();
         Map<UUID, Set<UUID>> exerciseIds = new HashMap<>();
+        Map<UUID, Map<String, Integer>> muscleSets = new HashMap<>();
         if (!ids.isEmpty()) {
-            for (SessionSet set : sets.findBySessionIdIn(ids)) {
+            List<SessionSet> logged = sets.findBySessionIdIn(ids);
+            Map<UUID, String> muscles = new HashMap<>();
+            exercises.findAllById(logged.stream().map(SessionSet::getExerciseId).distinct().toList())
+                    .forEach(e -> muscles.put(e.getId(), e.getMuscleGroup()));
+            for (SessionSet set : logged) {
                 setCounts.merge(set.getSessionId(), 1, Integer::sum);
                 exerciseIds.computeIfAbsent(set.getSessionId(), k -> new LinkedHashSet<>()).add(set.getExerciseId());
+                String muscle = muscles.get(set.getExerciseId());
+                if (muscle != null) {
+                    muscleSets.computeIfAbsent(set.getSessionId(), k -> new TreeMap<>()).merge(muscle, 1, Integer::sum);
+                }
             }
         }
         Map<UUID, int[]> arrows = new HashMap<>();
@@ -236,7 +246,8 @@ public class WorkoutService {
             int[] counts = arrows.getOrDefault(s.getId(), new int[3]);
             return new WorkoutSummary(s.getId(), s.getName(), s.getSessionDate(), s.getDurationMinutes(),
                     s.getTotalVolumeKg(), exerciseIds.getOrDefault(s.getId(), Set.of()).size(),
-                    setCounts.getOrDefault(s.getId(), 0), counts[0], counts[1], counts[2]);
+                    setCounts.getOrDefault(s.getId(), 0), counts[0], counts[1], counts[2],
+                    muscleSets.getOrDefault(s.getId(), Map.of()));
         }).toList();
         return new PageResponse<>(items, found.getNumber(), found.getSize(), found.getTotalElements());
     }
