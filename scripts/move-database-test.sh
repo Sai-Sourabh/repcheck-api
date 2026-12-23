@@ -35,11 +35,10 @@ NEW_DB_URL='postgresql://postgres.x:[YOUR-PASSWORD]@aws-1-ap-southeast-1.pooler.
   expect_fail 'placeholder' bash $move check
 NEW_DB_URL='postgresql://postgres.x:[YOUR-DATABASE-PASSWORD]@aws-1-ap-southeast-1.pooler.supabase.com:5432/postgres' \
   expect_fail 'placeholder' bash $move check
-NEW_DB_URL='postgresql://postgres.x:[abc123]@aws-1-ap-southeast-1.pooler.supabase.com:5432/postgres' \
-  expect_fail 'square brackets' bash $move check
 NEW_DB_URL='postgresql://postgres:x@db.abc.supabase.co:5432/postgres' expect_fail 'use Session pooler' bash $move check
 NEW_DB_URL=$OLD_DB_URL expect_fail 'same database' bash $move check
 
+OLD_DB_URL=${OLD_DB_URL/p@ss:w\/#rd/[p@ss:w\/#rd]} bash $move check
 bash $move check
 [[ $(sql NEW_DB_URL -c "select count(*) from pg_tables where schemaname='public'") == 0 ]] || { echo "check wrote something"; exit 1; }
 bash $move copy

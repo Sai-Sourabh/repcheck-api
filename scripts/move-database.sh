@@ -13,7 +13,7 @@ fail() { echo "::error::$1"; exit 1; }
 
 # Splits an address by hand, so a password with @ : / # in it works without encoding.
 use() {
-  local url=${!1:-}
+  local url; url=$(tr -d '[:space:]' <<< "${!1:-}") # a pasted line break would end up in the database's name
   [[ $url =~ ^postgres(ql)?:// ]] || fail "$1 should start with postgresql://"
   local rest=${url#*://}
   local login=${rest%@*} place=${rest##*@}
@@ -21,10 +21,11 @@ use() {
   local hostport=${place%%/*} name=${place#*/}
   export PGHOST=${hostport%%:*} PGPORT=5432 PGDATABASE=${name%%\?*}
   [[ $hostport == *:* ]] && PGPORT=${hostport##*:}
-  if [[ -n ${GITHUB_ACTIONS:-} && -n $PGPASSWORD ]]; then echo "::add-mask::$PGPASSWORD"; fi
   # Supabase writes [YOUR-PASSWORD] in some places and [YOUR-DATABASE-PASSWORD] in others.
   [[ $PGPASSWORD != *"[YOUR-"* ]] || fail "$1 still has the [YOUR-...] placeholder: put the real password there"
-  [[ $PGPASSWORD != "["*"]" ]] || fail "$1 has square brackets around the password: take them out"
+  # The placeholder's brackets are easily left around the real password.
+  if [[ $PGPASSWORD == "["*"]" ]]; then PGPASSWORD=${PGPASSWORD:1:-1}; fi
+  if [[ -n ${GITHUB_ACTIONS:-} && -n $PGPASSWORD ]]; then echo "::add-mask::$PGPASSWORD"; fi
   [[ $PGHOST != db.*.supabase.co ]] || fail "$1 is the direct address, which GitHub can't reach: use Session pooler"
 }
 ask() { psql -XqAt -v ON_ERROR_STOP=1 -v VERBOSITY=terse -c "$1"; }
