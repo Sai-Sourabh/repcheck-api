@@ -9,7 +9,7 @@ public final class OneRMCalculator {
     /** Changes smaller than this (in percent) count as "same". */
     public static final double SAME_THRESHOLD_PCT = 0.5;
 
-    /** HOLD is only given by {@link ProgressJudge#judgeV4}: no new best for longer than usual. */
+    /** HOLD is only given by {@link ProgressJudge#judgeV5}: no new best for longer than usual. */
     public enum Direction { UP, DOWN, SAME, NEW, HOLD }
 
     public record Delta(Double pct, Direction direction) {

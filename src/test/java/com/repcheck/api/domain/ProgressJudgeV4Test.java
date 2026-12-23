@@ -56,12 +56,28 @@ class ProgressJudgeV4Test {
         assertThat(ProgressJudge.limitDays(List.of(70L, 70L, 70L))).isEqualTo(84);
     }
 
-    /** 80 made-up histories (breaks, light weeks, bodyweight, holds) judged by the web app's judgeV4. */
+    private static Session one(int day, double weightKg, int reps) {
+        return new Session(START.plusDays(day), List.of(new CleanSet(weightKg, reps, 0)));
+    }
+
+    @Test
+    void goingLighterForMoreRepsIsNoBestUnlessTheSetIsStronger() {
+        List<Session> lighter = List.of(one(0, 55, 10), one(11, 50, 12));
+        assertThat(ProgressJudge.judgeV4(lighter).get(1).direction()).isEqualTo(Direction.UP);
+        assertThat(ProgressJudge.judgeV5(lighter).get(1).direction()).isEqualTo(Direction.SAME);
+        assertThat(ProgressJudge.judgeV5(List.of(one(0, 82.5, 5), one(4, 80, 8))).get(1).direction()).isEqualTo(Direction.UP);
+        // Heavy and light days: more than last time at that weight still counts.
+        assertThat(ProgressJudge.judgeV5(List.of(one(0, 100, 5), one(4, 80, 10), one(8, 100, 5), one(12, 80, 11)))
+                .get(3).direction()).isEqualTo(Direction.UP);
+    }
+
+    /** 80 made-up histories (breaks, light weeks, bodyweight, holds) judged by the web app's judgeV4 and judgeV5. */
     @Test
     void agreesWithTheWebApp() throws Exception {
         try (InputStream in = getClass().getResourceAsStream("/judge-v4-cases.json")) {
             JsonNode chains = new ObjectMapper().readTree(in);
             assertThat(chains.size()).isEqualTo(80);
+            JsonNode fives = new ObjectMapper().readTree(getClass().getResourceAsStream("/judge-v5-cases.json"));
             for (int c = 0; c < chains.size(); c++) {
                 JsonNode chain = chains.get(c);
                 List<Session> sessions = new ArrayList<>();
@@ -71,14 +87,18 @@ class ProgressJudgeV4Test {
                             s.get("reps").asInt(), s.path("holdSeconds").asInt(0))));
                     sessions.add(new Session(LocalDate.parse(session.get("date").asText()), sets));
                 }
-                List<Verdict> verdicts = ProgressJudge.judgeV4(sessions);
-                for (int i = 0; i < verdicts.size(); i++) {
-                    JsonNode count = chain.get("sessionsSinceBest").get(i);
-                    assertThat(verdicts.get(i)).as("chain %d, session %d", c, i).isEqualTo(new Verdict(
-                            Direction.valueOf(chain.get("directions").get(i).asText()),
-                            count.isNull() ? null : count.asInt()));
-                }
+                agrees(c, ProgressJudge.judgeV4(sessions), chain);
+                agrees(c, ProgressJudge.judgeV5(sessions), fives.get(c));
             }
+        }
+    }
+
+    private static void agrees(int chain, List<Verdict> verdicts, JsonNode expected) {
+        assertThat(expected.get("directions").size()).isEqualTo(verdicts.size());
+        for (int i = 0; i < verdicts.size(); i++) {
+            JsonNode count = expected.get("sessionsSinceBest").get(i);
+            assertThat(verdicts.get(i)).as("chain %d, session %d", chain, i).isEqualTo(new Verdict(
+                    Direction.valueOf(expected.get("directions").get(i).asText()), count.isNull() ? null : count.asInt()));
         }
     }
 }

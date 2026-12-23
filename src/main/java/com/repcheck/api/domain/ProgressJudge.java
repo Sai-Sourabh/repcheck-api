@@ -8,6 +8,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiPredicate;
 
 /**
  * Decides green / yellow / red for a session's top set (heaviest weight, most clean reps at it).
@@ -203,6 +204,18 @@ public final class ProgressJudge {
      * </ul>
      */
     public static List<Verdict> judgeV4(List<Session> sessions) {
+        return judgeAll(sessions, ProgressJudge::isBest);
+    }
+
+    /**
+     * V5 of {@link #judgeV4}: the first time at a lighter weight has nothing at that weight to beat, so more reps
+     * there are a best only when the estimated 1RM is one too. 55 kg x 10, then 50 kg x 12: not a best.
+     */
+    public static List<Verdict> judgeV5(List<Session> sessions) {
+        return judgeAll(sessions, ProgressJudge::isBestV5);
+    }
+
+    private static List<Verdict> judgeAll(List<Session> sessions, BiPredicate<Effort, List<Effort>> beats) {
         List<Effort> efforts = sessions.stream().map(Effort::of).toList();
         List<Verdict> verdicts = new ArrayList<>();
         List<Long> waits = new ArrayList<>();
@@ -219,7 +232,7 @@ public final class ProgressJudge {
                 countFrom = i;
                 back = i;
             }
-            if (isBest(now, efforts.subList(0, i).stream().filter(e -> days(e, now) <= BEST_WINDOW_DAYS).toList())) {
+            if (beats.test(now, efforts.subList(0, i).stream().filter(e -> days(e, now) <= BEST_WINDOW_DAYS).toList())) {
                 if (countFrom == best) {
                     waits.add(days(efforts.get(best), now));
                 }
@@ -275,6 +288,13 @@ public final class ProgressJudge {
             int more = now.most(count) - e.most(count);
             return e.reps().size() >= sets ? more > 0 : more >= 0;
         });
+    }
+
+    private static boolean isBestV5(Effort now, List<Effort> earlier) {
+        return isBest(now, earlier)
+                && (earlier.stream().anyMatch(e -> sameWeight(e.weightKg(), now.weightKg()))
+                || earlier.stream().allMatch(e -> now.weightKg() > e.weightKg())
+                || earlier.stream().allMatch(e -> now.oneRm() > e.oneRm()));
     }
 
     private static boolean slippedTwice(List<Effort> efforts, int i) {

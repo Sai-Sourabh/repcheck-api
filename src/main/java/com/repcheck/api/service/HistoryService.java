@@ -20,13 +20,13 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Maintains exercise_history: one pre-computed row per exercise and variant (grip, one side at a time)
  * per session, holding the best estimated 1RM, its change against the last session with that variant and
- * the colour the lift's recent sessions give it (see {@link ProgressJudge#judgeV4}).
+ * the colour the lift's recent sessions give it (see {@link ProgressJudge#judgeV5}).
  */
 @Service
 public class HistoryService {
 
     /** Raise this when the progress rules change: past workouts are then recoloured on the next start. */
-    public static final int RULES_VERSION = 4;
+    public static final int RULES_VERSION = 5;
 
     private final SessionSetRepository sets;
     private final ExerciseHistoryRepository histories;
@@ -80,7 +80,7 @@ public class HistoryService {
                               List<ExerciseHistory> rows) {
         Double previousMetric = null;
         double bestEver = 0;
-        List<ProgressJudge.Verdict> verdicts = ProgressJudge.judgeV4(bySession.values().stream()
+        List<ProgressJudge.Verdict> verdicts = ProgressJudge.judgeV5(bySession.values().stream()
                 .map(HistoryService::toJudged).toList());
         int index = 0;
         for (Map.Entry<UUID, List<SetWithSession>> entry : bySession.entrySet()) {
