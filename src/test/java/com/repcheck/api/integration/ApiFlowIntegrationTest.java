@@ -161,6 +161,11 @@ class ApiFlowIntegrationTest {
         assertThat(lifts.get(0).get("deltaDirection").asText()).isEqualTo("SAME");
         assertThat(lifts.get(0).get("sessionsSinceBest").asInt()).isEqualTo(2);
         assertThat(lifts.get(0).get("trend").size()).isEqualTo(3);
+        JsonNode recent = lifts.get(0).get("recent");
+        assertThat(recent.size()).isEqualTo(3);
+        assertThat(recent.get(0).get("sessionDate").asText()).isLessThan(recent.get(2).get("sessionDate").asText());
+        assertThat(recent.get(2).get("sessionDate").asText()).isEqualTo(lifts.get(0).get("sessionDate").asText());
+        assertThat(recent.get(2).get("reps").asInt()).isPositive();
 
         assertThat(send(get("/api/analytics/exercises/" + bench + "/history"), null, 200).size()).isEqualTo(3);
 
@@ -286,6 +291,10 @@ class ApiFlowIntegrationTest {
         assertThat(pressCard.get("suggestedWeightKg").asDouble()).isEqualTo(40.0);
         JsonNode pressHistory = send(get("/api/analytics/exercises/" + press + "/history"), null, 200);
         assertThat(pressHistory.get(1).get("formPct").asDouble()).isEqualTo(62.5);
+        // The top set counts clean reps only: 45 kg for 8 with 5 clean, then 6 clean.
+        assertThat(pressHistory.get(1).get("topSetWeightKg").asDouble()).isEqualTo(45.0);
+        assertThat(pressHistory.get(1).get("topSetReps").asInt()).isEqualTo(5);
+        assertThat(pressCard.get("recent").get(pressCard.get("recent").size() - 1).get("reps").asInt()).isEqualTo(6);
         JsonNode lastTime = send(get("/api/workouts/previous?exerciseIds=" + press), null, 200);
         assertThat(lastTime.get(0).get("sets").get(0).get("cleanReps").asInt()).isEqualTo(6);
         send(post("/api/workouts"), workout(today, "Impossible", formSet(press, 45, 8, 9)), 400);

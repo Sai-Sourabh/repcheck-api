@@ -16,6 +16,7 @@ import com.repcheck.api.dto.AnalyticsDtos.FatigueResponse;
 import com.repcheck.api.dto.AnalyticsDtos.HeatmapDay;
 import com.repcheck.api.dto.AnalyticsDtos.HistoryPoint;
 import com.repcheck.api.dto.AnalyticsDtos.LiftCard;
+import com.repcheck.api.dto.AnalyticsDtos.LiftSession;
 import com.repcheck.api.dto.AnalyticsDtos.MuscleSets;
 import com.repcheck.api.dto.AnalyticsDtos.MuscleVolume;
 import com.repcheck.api.dto.AnalyticsDtos.PrRecord;
@@ -55,6 +56,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class AnalyticsService {
 
     private static final int TREND_POINTS = 8;
+    /** Progress compares the latest session with the oldest of these. */
+    private static final int RECENT_SESSIONS = 6;
     private static final int BALANCE_DAYS = 28;
 
     private final WorkoutSessionRepository sessions;
@@ -279,7 +282,7 @@ public class AnalyticsService {
                     FormCheck.formPct(latest.getTotalReps(), latest.getCleanReps()),
                     warning == null ? null : warning.message(),
                     warning == null ? null : warning.suggestedWeightKg(),
-                    trend, latest.getGrip(), latest.isUnilateral()));
+                    trend, latest.getGrip(), latest.isUnilateral(), recentSessions(chain)));
         }
         cards.sort(Comparator.comparing(LiftCard::sessionDate).reversed()
                 .thenComparing(LiftCard::exerciseName));
@@ -292,7 +295,8 @@ public class AnalyticsService {
                 .map(h -> new HistoryPoint(h.getSessionDate(), h.getBestOneRm(), h.getBestWeightKg(),
                         h.getBestReps(), h.getTotalVolumeKg(), h.getDeltaPct(), h.getDeltaDirection(),
                         h.getSessionsSinceBest(), h.isPr(),
-                        FormCheck.formPct(h.getTotalReps(), h.getCleanReps()), h.getGrip(), h.isUnilateral()))
+                        FormCheck.formPct(h.getTotalReps(), h.getCleanReps()), h.getGrip(), h.isUnilateral(),
+                        topSetKg(h), topSetReps(h)))
                 .toList();
     }
 
@@ -323,6 +327,21 @@ public class AnalyticsService {
     }
 
     // --------------------------------------------------------------- helpers
+
+    private static List<LiftSession> recentSessions(List<ExerciseHistory> chain) {
+        return chain.subList(Math.max(0, chain.size() - RECENT_SESSIONS), chain.size()).stream()
+                .map(h -> new LiftSession(h.getSessionDate(), topSetKg(h), topSetReps(h), h.getDeltaDirection()))
+                .toList();
+    }
+
+    /** Bodyweight sessions, and ones without a single clean rep, have no top set: the best set stands in. */
+    private static double topSetKg(ExerciseHistory h) {
+        return h.getTopSetWeightKg() == null ? h.getBestWeightKg() : h.getTopSetWeightKg();
+    }
+
+    private static int topSetReps(ExerciseHistory h) {
+        return h.getTopSetWeightKg() == null || h.getTopSetReps() == null ? h.getBestReps() : h.getTopSetReps();
+    }
 
     /** Sets, volume and recommendation for every muscle group in one week. Nothing is saved. */
     private List<MuscleWeeklyVolume> buildWeek(UUID userId, LocalDate weekStart) {

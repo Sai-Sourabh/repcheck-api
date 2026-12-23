@@ -13,12 +13,17 @@ public final class AnalyticsDtos {
     public record LiftCard(UUID exerciseId, String exerciseName, String muscleGroup, LocalDate sessionDate,
                            double bestOneRm, double bestWeightKg, int bestReps, Double deltaPct,
                            String deltaDirection, Integer sessionsSinceBest, boolean pr, Double formPct, String formWarning,
-                           Double suggestedWeightKg, List<Double> trend, String grip, boolean unilateral) {
+                           Double suggestedWeightKg, List<Double> trend, String grip, boolean unilateral,
+                           List<LiftSession> recent) {
+    }
+
+    /** One session of a lift: its top set (heaviest clean weight), oldest first in a list. */
+    public record LiftSession(LocalDate sessionDate, double weightKg, int reps, String deltaDirection) {
     }
 
     public record HistoryPoint(LocalDate sessionDate, double bestOneRm, double bestWeightKg, int bestReps,
                                double totalVolumeKg, Double deltaPct, String deltaDirection, Integer sessionsSinceBest, boolean pr,
-                               Double formPct, String grip, boolean unilateral) {
+                               Double formPct, String grip, boolean unilateral, double topSetWeightKg, int topSetReps) {
     }
 
     public record MuscleVolume(String muscleGroup, double totalSets, double totalVolumeKg,
