@@ -45,15 +45,24 @@ public class BrevoMailer implements Mailer {
             HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() / 100 != 2) {
                 String reason = response.body() == null ? "" : response.body();
-                throw new IllegalStateException("Brevo answered " + response.statusCode() + ": "
-                        + reason.substring(0, Math.min(300, reason.length())));
+                String what = "Brevo answered " + response.statusCode() + ": "
+                        + reason.substring(0, Math.min(300, reason.length()));
+                throw refusesEverything(response.statusCode()) ? new MailDownException(what) : new IllegalStateException(what);
             }
         } catch (IOException e) {
-            throw new IllegalStateException("Brevo could not be reached: " + e, e);
+            throw new MailDownException("Brevo could not be reached: " + e, e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Interrupted while sending an email", e);
         }
+    }
+
+    /**
+     * Broken on their side (5xx), or our key or address is refused (401, 403). Not 400, a bad email, nor 402 and 429,
+     * a used-up allowance: a stranger could cause those.
+     */
+    static boolean refusesEverything(int status) {
+        return status >= 500 || status == 401 || status == 403;
     }
 
     String body(String to, String subject, String text, String html) throws JsonProcessingException {

@@ -30,4 +30,14 @@ class BrevoMailerTest {
         assertThat(body.get("htmlContent").asText()).contains("012345").doesNotContain("%s");
         assertThat(body.toString()).doesNotContain("\"key\"");
     }
+
+    @Test
+    void onlyAnOutageCountsAsDown() {
+        for (int status : new int[] {401, 403, 500, 502, 503, 522}) {
+            assertThat(BrevoMailer.refusesEverything(status)).as("%d", status).isTrue();
+        }
+        for (int status : new int[] {400, 402, 404, 429}) {
+            assertThat(BrevoMailer.refusesEverything(status)).as("%d", status).isFalse();
+        }
+    }
 }

@@ -23,7 +23,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class EmailCodeService {
 
-    public enum Purpose { SIGNUP, RESET }
+    public enum Purpose { SIGNUP, RESET, CONFIRM }
 
     /** A code to email. id lets it be taken back when the email could not be sent. */
     public record Issued(UUID id, String code) {
@@ -50,7 +50,7 @@ public class EmailCodeService {
         this.key = new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
     }
 
-    /** A new code. Any earlier one for the same email and purpose stops working. */
+    /** A new code. Earlier ones keep working until they run out, because emails can arrive late and out of order. */
     public Issued issue(String email, Purpose purpose) {
         Instant now = clock.instant();
         jdbc.update("DELETE FROM email_codes WHERE created_at < ?", at(now.minus(Duration.ofDays(2))));
@@ -64,8 +64,6 @@ public class EmailCodeService {
         if (count("created_at > ?", dayAgo) >= MAX_A_DAY) {
             throw tooMany("RepCheck has sent all its emails for today. Try again tomorrow.");
         }
-        jdbc.update("UPDATE email_codes SET used_at = ? WHERE email = ? AND purpose = ? AND used_at IS NULL",
-                at(now), email, purpose.name());
         String code = "%06d".formatted(random.nextInt(1_000_000));
         UUID id = UUID.randomUUID();
         jdbc.update("INSERT INTO email_codes (id, email, purpose, code_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
@@ -79,33 +77,36 @@ public class EmailCodeService {
     }
 
     /**
-     * Uses up the code, or throws. Callers in a transaction must keep it on ApiException (noRollbackFor),
-     * or wrong tries would not be counted.
+     * Uses up the code, or throws. Any code that has not run out is fine, not just the newest. Callers in a
+     * transaction must keep it on ApiException (noRollbackFor), or wrong tries would not be counted.
      */
     public void use(String email, Purpose purpose, String code) {
         Instant now = clock.instant();
+        // Counted before it is checked, in one statement, so tries sent at the same moment all count. One try counts
+        // against every live code, so having several doesn't give a guesser more chances.
         List<Live> live = jdbc.query("""
-                SELECT id, code_hash FROM email_codes
-                WHERE email = ? AND purpose = ? AND used_at IS NULL AND expires_at > ?
-                ORDER BY created_at DESC LIMIT 1
+                UPDATE email_codes SET attempts = attempts + 1
+                WHERE email = ? AND purpose = ? AND used_at IS NULL AND expires_at > ? AND attempts < ?
+                RETURNING id, code_hash
                 """, (rs, i) -> new Live(rs.getObject("id", UUID.class), rs.getString("code_hash")),
-                email, purpose.name(), at(now));
+                email, purpose.name(), at(now), MAX_ATTEMPTS);
         if (live.isEmpty()) {
-            throw ApiException.badRequest("That code has expired. Ask for a new one.");
+            boolean guessedOut = count("email = ? AND purpose = ? AND used_at IS NULL AND expires_at > ?",
+                    email, purpose.name(), at(now)) > 0;
+            throw ApiException.badRequest(guessedOut ? "Too many wrong tries. Ask for a new code."
+                    : "That code has expired. Ask for a new one.");
         }
-        Live latest = live.get(0);
-        // Counted before it is checked, in one statement, so tries sent at the same moment all count.
-        if (jdbc.update("UPDATE email_codes SET attempts = attempts + 1 WHERE id = ? AND attempts < ?",
-                latest.id(), MAX_ATTEMPTS) == 0) {
-            throw ApiException.badRequest("Too many wrong tries. Ask for a new code.");
-        }
-        if (!MessageDigest.isEqual(latest.hash().getBytes(StandardCharsets.UTF_8),
-                hash(email, purpose, code).getBytes(StandardCharsets.UTF_8))) {
-            throw ApiException.badRequest("That code is not right. Check the email and try again.");
-        }
-        if (jdbc.update("UPDATE email_codes SET used_at = ? WHERE id = ? AND used_at IS NULL", at(now), latest.id()) == 0) {
+        byte[] typed = hash(email, purpose, code).getBytes(StandardCharsets.UTF_8);
+        Live match = live.stream()
+                .filter(one -> MessageDigest.isEqual(one.hash().getBytes(StandardCharsets.UTF_8), typed))
+                .findFirst()
+                .orElseThrow(() -> ApiException.badRequest("That code is not right. Check the email and try again."));
+        if (jdbc.update("UPDATE email_codes SET used_at = ? WHERE id = ? AND used_at IS NULL", at(now), match.id()) == 0) {
             throw ApiException.badRequest("That code was already used. Ask for a new one.");
         }
+        // The others have done their job too.
+        jdbc.update("UPDATE email_codes SET used_at = ? WHERE email = ? AND purpose = ? AND used_at IS NULL",
+                at(now), email, purpose.name());
     }
 
     private long count(String where, Object... args) {

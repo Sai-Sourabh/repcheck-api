@@ -42,6 +42,15 @@ public final class AuthDtos {
             @NotBlank @Pattern(regexp = CODE, message = "The code is 6 digits") String code) {
     }
 
+    /** email may differ from the account's: nobody could spot a typing mistake while emails were down. */
+    public record EmailCodeRequest(@NotBlank @Email @Size(max = 255) String email) {
+    }
+
+    public record ConfirmEmailRequest(
+            @NotBlank @Email @Size(max = 255) String email,
+            @NotBlank @Pattern(regexp = CODE, message = "The code is 6 digits") String code) {
+    }
+
     public record ForgotPasswordRequest(@NotBlank @Email String email) {
     }
 
@@ -51,8 +60,9 @@ public final class AuthDtos {
             @NotBlank @Size(min = 8, max = 72) String password) {
     }
 
+    /** confirmEmail: signed up while emails were down, so the email still has to be confirmed with a code. */
     public record UserResponse(UUID id, String email, String displayName, Double bodyWeightKg,
-                               int weeklyStepsGoal, int weeklyWorkoutGoal, String gender) {
+                               int weeklyStepsGoal, int weeklyWorkoutGoal, String gender, boolean confirmEmail) {
     }
 
     public record AuthResponse(String token, UserResponse user) {

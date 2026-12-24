@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.repcheck.api.mail.MailDownException;
 import com.repcheck.api.mail.Mailer;
 import java.util.ArrayList;
 import java.util.List;
@@ -38,7 +39,10 @@ class EmailCodeIntegrationTest {
 
     static class Inbox implements Mailer {
         final List<Mail> mails = new CopyOnWriteArrayList<>();
-        volatile boolean broken;
+        /** One address the mail service won't take. */
+        volatile boolean refused;
+        /** The whole mail service is out. */
+        volatile boolean down;
 
         @Override
         public boolean enabled() {
@@ -47,8 +51,11 @@ class EmailCodeIntegrationTest {
 
         @Override
         public void send(String to, String subject, String text, String html) {
-            if (broken) {
-                throw new IllegalStateException("no network");
+            if (refused) {
+                throw new IllegalStateException("bad address");
+            }
+            if (down) {
+                throw new MailDownException("no network");
             }
             assertThat(html).contains(subject.substring(0, 6));
             mails.add(new Mail(to, subject, text));
@@ -83,7 +90,8 @@ class EmailCodeIntegrationTest {
     void freshInbox() {
         email = "code-" + UUID.randomUUID() + "@repcheck.test";
         inbox.mails.clear();
-        inbox.broken = false;
+        inbox.refused = false;
+        inbox.down = false;
         jdbc.update("DELETE FROM email_codes");
     }
 
@@ -180,15 +188,11 @@ class EmailCodeIntegrationTest {
     }
 
     @Test
-    void codesExpireAreReplacedAndAreLimited() throws Exception {
+    void codesExpireAndAreLimited() throws Exception {
         send(post("/api/auth/signup"), person("password123", "Owner"), 202);
-        String first = inbox.code();
         send(post("/api/auth/signup"), person("password123", "Owner"), 429);
         aMinuteLater();
         send(post("/api/auth/signup"), person("password123", "Owner"), 202);
-        if (!first.equals(inbox.code())) {
-            send(post("/api/auth/signup/confirm"), confirm("password123", "Owner", first), 400);
-        }
         jdbc.update("UPDATE email_codes SET expires_at = now() - interval '1 second'");
         assertThat(send(post("/api/auth/signup/confirm"), confirm("password123", "Owner", inbox.code()), 400)
                 .get("message").asText()).contains("expired");
@@ -202,11 +206,112 @@ class EmailCodeIntegrationTest {
     }
 
     @Test
-    void aFailedEmailCanBeTriedAgainAtOnce() throws Exception {
-        inbox.broken = true;
-        send(post("/api/auth/signup"), person("password123", "Owner"), 424);
-        inbox.broken = false;
+    void aLateEmailStillWorksAfterAskingAgain() throws Exception {
         send(post("/api/auth/signup"), person("password123", "Owner"), 202);
+        String late = inbox.code();
+        aMinuteLater();
+        send(post("/api/auth/signup"), person("password123", "Owner"), 202);
+        String newest = inbox.code();
+        send(post("/api/auth/signup/confirm"), confirm("password123", "Owner", late), 201);
+        // Using one spends the others.
+        assertThat(send(post("/api/auth/signup/confirm"), confirm("password123", "Owner", newest), 400)
+                .get("message").asText()).contains("expired");
+    }
+
+    @Test
+    void severalCodesDoNotGiveAGuesserMoreTries() throws Exception {
+        send(post("/api/auth/signup"), person("password123", "Owner"), 202);
+        String first = inbox.code();
+        aMinuteLater();
+        send(post("/api/auth/signup"), person("password123", "Owner"), 202);
+        String second = inbox.code();
+        String guess = wrong(first).equals(second) ? wrong(second) : wrong(first);
+        for (int i = 0; i < 5; i++) {
+            send(post("/api/auth/signup/confirm"), confirm("password123", "Owner", guess), 400);
+        }
+        for (String code : List.of(first, second)) {
+            assertThat(send(post("/api/auth/signup/confirm"), confirm("password123", "Owner", code), 400)
+                    .get("message").asText()).contains("Too many wrong tries");
+        }
+        assertThat(accounts()).isZero();
+    }
+
+    @Test
+    void anAddressTheMailServiceRefusesDoesNotGetIn() throws Exception {
+        inbox.refused = true;
+        send(post("/api/auth/signup"), person("password123", "Owner"), 424);
+        assertThat(accounts()).isZero();
+        inbox.refused = false;
+        // Nothing was sent, so there is no minute to wait.
+        send(post("/api/auth/signup"), person("password123", "Owner"), 202);
+    }
+
+    private MockHttpServletRequestBuilder as(String token, MockHttpServletRequestBuilder request) {
+        return request.header("Authorization", "Bearer " + token);
+    }
+
+    @Test
+    void whenEmailsAreDownPeopleGetInAndConfirmLater() throws Exception {
+        inbox.down = true;
+        JsonNode answer = send(post("/api/auth/signup"), person("password123", "Owner"), 202);
+        assertThat(answer.get("codeSent").asBoolean()).isFalse();
+        assertThat(answer.at("/session/user/confirmEmail").asBoolean()).isTrue();
+        String token = answer.at("/session/token").asText();
+        assertThat(send(as(token, get("/api/users/me")), null, 200).get("confirmEmail").asBoolean()).isTrue();
+        assertThat(jdbc.queryForObject("SELECT email_verified_at IS NULL FROM users WHERE email = ?", Boolean.class, email)).isTrue();
+
+        // Still down: nothing to enter yet, and no minute to wait afterwards.
+        send(as(token, post("/api/users/me/email/code")), Map.of("email", email), 424);
+        inbox.down = false;
+        send(as(token, post("/api/users/me/email/code")), Map.of("email", email), 202);
+        send(as(token, post("/api/users/me/email/confirm")), Map.of("email", email, "code", wrong(inbox.code())), 400);
+        assertThat(send(as(token, post("/api/users/me/email/confirm")), Map.of("email", email.toUpperCase(), "code", inbox.code()), 200)
+                .get("confirmEmail").asBoolean()).isFalse();
+        assertThat(jdbc.queryForObject("SELECT email_verified_at IS NOT NULL FROM users WHERE email = ?", Boolean.class, email)).isTrue();
+        send(as(token, post("/api/users/me/email/code")), Map.of("email", email), 400);
+        send(post("/api/users/me/email/code"), Map.of("email", email), 401);
+    }
+
+    @Test
+    void aMistypedEmailCanBeCorrectedWhileConfirming() throws Exception {
+        signUp("password123");
+        String taken = email;
+        String right = "right-" + taken;
+        email = "typo-" + taken;
+        inbox.down = true;
+        String token = send(post("/api/auth/signup"), person("password123", "Owner"), 202).at("/session/token").asText();
+        inbox.down = false;
+
+        send(as(token, post("/api/users/me/email/code")), Map.of("email", taken), 409);
+        send(as(token, post("/api/users/me/email/code")), Map.of("email", right), 202);
+        assertThat(inbox.mails.get(inbox.mails.size() - 1).to()).isEqualTo(right);
+        // The code belongs to the address it was sent to.
+        send(as(token, post("/api/users/me/email/confirm")), Map.of("email", email, "code", inbox.code()), 400);
+        assertThat(send(as(token, post("/api/users/me/email/confirm")), Map.of("email", right, "code", inbox.code()), 200)
+                .get("email").asText()).isEqualTo(right);
+        send(post("/api/auth/login"), Map.of("email", right, "password", "password123"), 200);
+        assertThat(accounts()).isZero();
+    }
+
+    @Test
+    void theOwnerCanTakeBackAnEmailUsedWhileEmailsWereDown() throws Exception {
+        inbox.down = true;
+        String stranger = send(post("/api/auth/signup"), person("strangers-pass", "Stranger"), 202).at("/session/token").asText();
+        send(post("/api/auth/password/forgot"), Map.of("email", email), 424);
+        inbox.down = false;
+        Thread.sleep(1100);
+        send(post("/api/auth/password/forgot"), Map.of("email", email), 202);
+        assertThat(send(post("/api/auth/password/reset"), Map.of("email", email, "code", inbox.code(), "password", "owners-pass"), 200)
+                .at("/user/confirmEmail").asBoolean()).isFalse();
+        assertThat(me(stranger)).isEqualTo(401);
+    }
+
+    @Test
+    void askingAgainWithoutAPasswordNeverMakesAnAccount() throws Exception {
+        // The app was closed on the code screen: it no longer knows the password, so it sends a stand-in.
+        inbox.down = true;
+        send(post("/api/auth/signup"), person("not-used-yet", "Owner"), 424);
+        assertThat(accounts()).isZero();
     }
 
     @Test

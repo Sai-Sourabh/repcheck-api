@@ -11,6 +11,10 @@ public record CodeEmail(String subject, String text, String html) {
         return of(code, "Your password code", "Enter it in RepCheck to choose a new password.");
     }
 
+    public static CodeEmail forConfirm(String code) {
+        return of(code, "Confirm your email", "Enter it in RepCheck to confirm that this email is yours.");
+    }
+
     private static CodeEmail of(String code, String title, String what) {
         String footer = "It works for 15 minutes. If you did not ask for this, ignore this email and nothing changes.";
         String text = title + ": " + code + "\n\n" + what + "\n" + footer + "\n\nRepCheck";

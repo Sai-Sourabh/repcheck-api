@@ -48,6 +48,10 @@ public class User {
     @Column(name = "email_verified_at")
     private Instant emailVerifiedAt;
 
+    /** Let in without a code while emails were down. The app asks for one until it has been entered. */
+    @Column(name = "email_to_confirm", nullable = false)
+    private boolean emailToConfirm;
+
     /** Sign-ins from before this no longer work. Set by a password reset. */
     @Column(name = "sessions_valid_from")
     private Instant sessionsValidFrom;

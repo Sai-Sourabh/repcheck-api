@@ -31,7 +31,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
     /** Set by Render's proxy, which overwrites whatever a caller sends. */
-    private static final String ADDRESS = "CF-Connecting-IP";
+    static final String ADDRESS = "CF-Connecting-IP";
 
     private final UserService userService;
     private final SendLimiter limiter;
